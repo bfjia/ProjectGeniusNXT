@@ -1,1 +1,4 @@
 node_modules/
+
+# separate content repo, cloned here (ProjectGeniusNXT_Content)
+/content/

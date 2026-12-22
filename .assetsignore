@@ -13,3 +13,6 @@ presentations.html
 robots.txt
 *.psd
 .env*
+
+# separate content repo, cloned here (ProjectGeniusNXT_Content)
+/content/
