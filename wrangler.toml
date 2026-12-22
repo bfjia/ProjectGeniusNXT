@@ -28,7 +28,7 @@ bucket_name = "bfjia-content"
 crons = ["0 */3 * * *"]
 
 [vars]
-# How Wikimedia can reach the site's owner: a web page or email address. Sent only to Wikimedia.
+# Optional web page or email address sent to Wikimedia with each update. Left empty on purpose.
 WIKIMEDIA_CONTACT = ""
 
 # From the Access application. While these are empty, /private stays closed to everyone.

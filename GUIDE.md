@@ -246,7 +246,7 @@ Good to know:
 - **Keep the credit line.** Each photo's license asks for the photographer's name and links to the photo and its license.
 - The photos load from Wikimedia, so Wikimedia can see that a visitor opened the page, as Reddit could before.
 
-**One setting needs you.** Wikimedia asks automated visitors for a way to reach their owner. It's called `WIKIMEDIA_CONTACT`, in the file `wrangler.toml`, and it can be a web page such as `https://bfjia.net` or an email address. Only Wikimedia gets it, but the file is on GitHub, so anyone who can see the code can see it. If it's empty, the photos still work, but Wikimedia may block the updates without warning.
+**No contact is given to Wikimedia.** Wikimedia asks automated visitors for a way to reach their owner, and the site's owner chose not to give one. The photos work without it, but Wikimedia may limit or block the updates without warning. If that happens, the site keeps showing the photos it already has. To give a contact later, put a web page or email address in `WIKIMEDIA_CONTACT` in the file `wrangler.toml`. Anyone who can see the code can see it there.
 
 **To change the subjects,** edit the list at the top of `worker/backgrounds/index.js`. The README has the details.
 

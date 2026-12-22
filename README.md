@@ -30,7 +30,7 @@ The home and 404 pages show a random [featured picture](https://commons.wikimedi
 - **Which photos fit:** horizontal (1.3 to 2.4 times as wide as high), at least 1920 pixels wide, JPEG, licensed as CC BY, CC BY-SA, CC0 or public domain, with a short author name, and not of buildings, people or vehicles.
 - **Credit:** `assets/js/background.js` shows the title, author and license, linked to the photo's page and the license. The licenses require this, so don't remove it.
 - **Images** load straight from Wikimedia, which [allows it](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia/technical#Hotlinking). Use only its [standard widths](https://www.mediawiki.org/wiki/Common_thumbnail_sizes); others are strictly limited. If three photos in a row fail to load, the page keeps its plain dark background.
-- **`WIKIMEDIA_CONTACT`** in `wrangler.toml` is sent to Wikimedia with each update, because its [rules](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy) ask automated visitors for a web page or email address.
+- **`WIKIMEDIA_CONTACT`** in `wrangler.toml` is empty on purpose: the owner chose not to give Wikimedia a contact. Its [rules](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy) ask automated visitors for a web page or email address, so it may block the updates. The stored photos then stay in use. If it's set, it's sent with each update.
 - **Try an update locally:** with `dev/start.sh` running, open http://localhost:8788/cdn-cgi/handler/scheduled. Tests: `node --test dev/backgrounds.test.mjs`.
 
 ### Config files
