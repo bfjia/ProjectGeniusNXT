@@ -14,9 +14,10 @@ This guide explains how to share files on bfjia.net, and how it was all set up. 
 6. [Let someone else in, or remove them](#6-let-someone-else-in-or-remove-them)
 7. [Upload from a program](#7-upload-from-a-program)
 8. [Change the website itself](#8-change-the-website-itself)
-9. [When something goes wrong](#9-when-something-goes-wrong)
-10. [Costs and backups](#10-costs-and-backups)
-11. [What the words mean](#11-what-the-words-mean)
+9. [Background photos](#9-background-photos)
+10. [When something goes wrong](#10-when-something-goes-wrong)
+11. [Costs and backups](#11-costs-and-backups)
+12. [What the words mean](#12-what-the-words-mean)
 
 ## 1. The short version
 
@@ -90,7 +91,7 @@ Four things work together:
 
 When someone opens a public file, the Worker gets it from R2 and sends it to them. When someone opens the private page, Access asks them to sign in first. The Worker then checks that sign-in again before it shows anything.
 
-Inside R2 there are two main folders, `public` and `private`. They match the two places on the website.
+Inside R2 there are two main folders, `public` and `private`. They match the two places on the website. A third one, `site`, holds the list of background photos. The website makes it by itself.
 
 Your files are **not** on GitHub. GitHub only has the website code.
 
@@ -214,7 +215,7 @@ Open PowerShell and run:
 wsl -e bash /mnt/d/OneDrive/ProjectGeniusNXT/dev/start.sh
 ```
 
-Then open http://localhost:8788/content/ or http://localhost:8788/private/. Press Ctrl+C in PowerShell to stop it.
+Then open http://localhost:8788/ for the home page, http://localhost:8788/content/ or http://localhost:8788/private/. Press Ctrl+C in PowerShell to stop it.
 
 This is a practice copy. It has its own files and a pretend sign-in, so nothing you do there changes the real site. It needs WSL and Wrangler, which are already installed on this computer.
 
@@ -225,7 +226,33 @@ This is a practice copy. It has its own files and a pretend sign-in, so nothing 
 
 This brings back the old website code. It doesn't bring back deleted files. The code on GitHub still has the bad change, so fix it there too, or it will go live again with the next push.
 
-## 9. When something goes wrong
+## 9. Background photos
+
+The home page and the "page not found" page show a different photo on each visit. The photos come from **Wikimedia Commons**, the free picture library behind Wikipedia. Only its "featured pictures" are used, which its community voted the best.
+
+The subjects were picked to suit the profile page:
+
+| Subject | Why |
+|---|---|
+| Whales and dolphins, seals and sea lions | The beluga research |
+| Jellyfish and corals | Life in the water |
+| Lakes, rivers and streams, coasts | The water monitoring projects |
+| British Columbia | Home |
+
+Good to know:
+
+- **It runs by itself.** Every 3 hours the website updates one subject, so all of them are renewed once a day. New featured pictures show up without any work from you.
+- Only wide (horizontal) photos are used, because they fill the screen better.
+- **Keep the credit line.** Each photo's license asks for the photographer's name and links to the photo and its license.
+- The photos load from Wikimedia, so Wikimedia can see that a visitor opened the page, as Reddit could before.
+
+**One setting needs you.** Wikimedia asks automated visitors for a way to reach their owner. It's called `WIKIMEDIA_CONTACT`, in the file `wrangler.toml`, and it can be a web page such as `https://bfjia.net` or an email address. Only Wikimedia gets it, but the file is on GitHub, so anyone who can see the code can see it. If it's empty, the photos still work, but Wikimedia may block the updates without warning.
+
+**To change the subjects,** edit the list at the top of `worker/backgrounds/index.js`. The README has the details.
+
+**To check that it runs,** open **Workers & Pages > projectgeniusnxt** in Cloudflare and look for the cron trigger (the schedule) in its settings. The logs show a line like "Background photos: 30 for lakes" after each run.
+
+## 10. When something goes wrong
 
 | What you see | What to do |
 |---|---|
@@ -239,14 +266,15 @@ This brings back the old website code. It doesn't bring back deleted files. The 
 | "Performing security verification" | This is Cloudflare checking for bots. It should pass by itself in a normal browser. |
 | A change to the site didn't go live | In Cloudflare, open **Workers & Pages > projectgeniusnxt > Deployments** and look at the build history for a failed build. |
 | The page looks old after a change | Press Ctrl+F5. |
+| The home page has a plain dark background | The photo couldn't load. Reload the page. If it keeps happening, Wikimedia may be down or blocked on your network. |
 
-## 10. Costs and backups
+## 11. Costs and backups
 
 **Costs:** each month, R2 includes 10 GB of storage, 1 million changes and 10 million reads for free. Downloads are always free. Above that, storage is about 1.5 US cents per GB each month. Cloudflare Access is free for up to 50 people. Prices can change, so check [R2 pricing](https://developers.cloudflare.com/r2/pricing/).
 
 **Backups:** nothing is backed up automatically, and there are no old versions of files. Keep your own copy of anything important. To save a copy by hand, tick everything on the private page and download it, then do the same under **Public**. For more than 500 MB, do it one folder at a time.
 
-## 11. What the words mean
+## 12. What the words mean
 
 | Word | Meaning |
 |---|---|

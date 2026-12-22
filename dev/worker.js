@@ -1,6 +1,6 @@
 /**
  * Local preview only; never deployed. Runs the real worker with three differences:
- *   - requests to other sites are blocked, so everything stays on this computer
+ *   - requests to other sites are blocked, except Wikimedia for the background photos
  *   - /private shows a pretend sign-in that issues a token signed with a throwaway key,
  *     which the real Access check then verifies as usual
  *   - files live in Wrangler's simulated R2 bucket, under dev/.wrangler
@@ -15,12 +15,14 @@ const ALG = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: ne
 let keys;
 const getKeys = () => (keys ??= crypto.subtle.generateKey(ALG, true, ['sign', 'verify']));
 
-globalThis.fetch = async (input) => {
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input.url;
   if (url === `${TEAM}/cdn-cgi/access/certs`) {
     const jwk = await crypto.subtle.exportKey('jwk', (await getKeys()).publicKey);
     return Response.json({ keys: [{ ...jwk, kid: 'local' }] });
   }
+  if (new URL(url).origin === 'https://commons.wikimedia.org') return realFetch(input, init);
   throw new Error(`Local preview blocked a request to ${new URL(url).host}`);
 };
 
@@ -65,8 +67,13 @@ export default {
 
     const res = await site.fetch(new Request(request, { headers }), secured, ctx);
     const out = new Response(res.body, res);
-    // Also stops pages from loading outside fonts and images
-    out.headers.append('Content-Security-Policy', "default-src 'self' 'unsafe-inline' data: blob:");
+    // Also stops pages from loading outside fonts and images, other than the background photos
+    const own = "'self' 'unsafe-inline' data: blob:";
+    out.headers.append('Content-Security-Policy',
+      `default-src ${own}; img-src ${own} https://thumb.wikimedia.org https://upload.wikimedia.org`);
     return out;
   },
+
+  // Try it at http://localhost:8788/cdn-cgi/handler/scheduled
+  scheduled: (event, env, ctx) => site.scheduled(event, env, ctx),
 };

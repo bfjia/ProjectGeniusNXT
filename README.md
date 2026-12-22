@@ -9,45 +9,36 @@ Repo for the published bfjia.net website.
 The site is deployed as a **single Cloudflare Worker** that does two things:
 
 1. **Serves the static site** — `index.html`, `assets/`, `img/`, `images/` at `/` and under.
-2. **Proxies the Reddit API** — `GET /api/reddit` returns JSON from Reddit’s EarthPorn API so the home page can show a random background image **without CORS or corsproxy.io**.
+2. **Answers a few addresses itself** — background photos at `/api/background`, and shared files at `/content/` and `/private/`.
 
 ### Architecture
 
-```
-                    Request
-                       │
-                       ▼
-              ┌────────────────────┐
-              │  Cloudflare Worker │
-              │  (projectgeniusnxt) │
-              └─────────┬──────────┘
-                        │
-         ┌──────────────┴──────────────┐
-         │                             │
-    path === /api/reddit           everything else
-         │                             │
-         ▼                             ▼
-  ┌─────────────┐              ┌─────────────┐
-  │ Reddit API  │              │   ASSETS    │
-  │ (server-side│              │ (static site│
-  │  fetch)     │              │  from KV)   │
-  └─────────────┘              └─────────────┘
-         │                             │
-         ▼                             ▼
-  JSON response              index.html, CSS,
-  to browser                 JS, images, etc.
-```
+| Request | Who answers |
+|---|---|
+| `/api/background` | `worker/backgrounds/`: one random photo with its credit, from a list in R2 |
+| `/content/`, `/private/` | `worker/content/`: shared files from R2 |
+| Everything else | The **ASSETS** binding: static files such as `/` → `index.html` and `/assets/css/main.css` |
 
-- **Worker runs first** on every request (`run_worker_first = true` in `wrangler.toml`).
-- **`/api/reddit`** → Worker fetches `https://www.reddit.com/r/EarthPorn/top/.json?sort=top&t=week` on the server and returns the JSON. No browser CORS.
-- **All other paths** → Worker forwards the request to the **ASSETS** binding, which serves files from the uploaded static directory (e.g. `/` → `index.html`, `/assets/css/main.css`, `/img/...`, `/images/...`).
+The Worker runs first on every request (`run_worker_first = true` in `wrangler.toml`). It also runs on a schedule, to update the photo list.
+
+### Background photos
+
+The home and 404 pages show a random [featured picture](https://commons.wikimedia.org/wiki/Commons:Featured_pictures) from Wikimedia Commons, with its credit. For a plain-language version, see [GUIDE.md](GUIDE.md#9-background-photos).
+
+- **Categories** are at the top of `worker/backgrounds/index.js`. Each has to exist on Commons as `Category:Featured pictures of <name>`. After changing them, run `node dev/update-seed.mjs`, and keep the number of categories × 3 hours in mind: that's how long a full update takes.
+- **Schedule:** every 3 hours the Worker updates one category (its newest 50 pictures) and saves the list in R2 at `site/backgrounds.json`. One at a time keeps each run small. If Commons fails, the old list stays. Until a category has been updated, the photos in `worker/backgrounds/seed.js` are used, so nothing has to be set up in R2.
+- **Which photos fit:** horizontal (1.3 to 2.4 times as wide as high), at least 1920 pixels wide, JPEG, licensed as CC BY, CC BY-SA, CC0 or public domain, with a short author name, and not of buildings, people or vehicles.
+- **Credit:** `assets/js/background.js` shows the title, author and license, linked to the photo's page and the license. The licenses require this, so don't remove it.
+- **Images** load straight from Wikimedia, which [allows it](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia/technical#Hotlinking). Use only its [standard widths](https://www.mediawiki.org/wiki/Common_thumbnail_sizes); others are strictly limited. If three photos in a row fail to load, the page keeps its plain dark background.
+- **`WIKIMEDIA_CONTACT`** in `wrangler.toml` is sent to Wikimedia with each update, because its [rules](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy) ask automated visitors for a web page or email address.
+- **Try an update locally:** with `dev/start.sh` running, open http://localhost:8788/cdn-cgi/handler/scheduled. Tests: `node --test dev/backgrounds.test.mjs`.
 
 ### Config files
 
 | File | Role |
 |------|------|
 | **`wrangler.toml`** | Worker name, entry script (`worker/index.js`), and `[assets]`: directory `"."`, binding `ASSETS`, `run_worker_first = true`. |
-| **`worker/index.js`** | Request handler: `/api/reddit` → Reddit proxy; else → `env.ASSETS.fetch(request)`. |
+| **`worker/index.js`** | Request handler: sends each request to the right part, listed above, and runs the photo schedule. |
 | **`.assetsignore`** | Excludes from upload: `worker/`, `wrangler.toml`, `orig/`, other HTML, PDFs, etc. Only what the home page needs is deployed. |
 
 ### Deploy
@@ -69,8 +60,8 @@ From the project root:
 dev/start.sh
 ```
 
-- Starts the Worker on **http://localhost:8788** with everything kept on this computer: other sites are blocked, R2 is simulated (in `dev/.wrangler`), and `/private` has a pretend sign-in. See `dev/worker.js`.
-- `npx wrangler dev` also works, on http://localhost:8787, but it lets requests to Reddit and Google Fonts through and keeps `/private` closed.
+- Starts the Worker on **http://localhost:8788** with everything kept on this computer: other sites are blocked (except Wikimedia, for the background photos), R2 is simulated (in `dev/.wrangler`), and `/private` has a pretend sign-in. See `dev/worker.js`.
+- `npx wrangler dev` also works, on http://localhost:8787, but it lets requests to other sites, such as Google Fonts, through and keeps `/private` closed.
 - Tests: `node --test dev/content.test.mjs`. They need no server or packages.
 - Uses the same `.assetsignore`, so `profile.html`, `files/`, etc. are not served. To test the profile page and `files/project.tsv` locally, temporarily remove `profile.html` and `files/` from `.assetsignore`, or run a separate static server (e.g. `npx serve .`) and open `http://localhost:3000/profile.html` when working on that page.
 
@@ -96,11 +87,11 @@ Files live in the R2 bucket `bfjia-content`, not in this repo. For a plain-langu
 
 1. In **Cloudflare Dashboard** → your zone (e.g. `bfjia.net`) → **Workers Routes**.
 2. **Add route**: Route `*bfjia.net/*` (or `bfjia.net/*`) → Worker **projectgeniusnxt**.
-3. The same Worker then serves the site and `/api/reddit` on your domain; `index.html`’s `fetch('/api/reddit')` stays same-origin.
+3. The same Worker then serves the whole site on your domain.
 
 ### What gets deployed
 
 - **Included (static assets):** `index.html`, `assets/`, `img/`, `images/` (and anything not in `.assetsignore`).
 - **Excluded (via `.assetsignore`):** `worker/` source, `wrangler.toml`, `orig/`, other HTML pages, `presentations/`, `projects/`, `files/`, etc.
 
-The home page uses only the Reddit proxy; other pages (e.g. profile, presentations) are not part of this Worker deployment.
+Other pages (e.g. profile, presentations) are not part of this Worker deployment.
