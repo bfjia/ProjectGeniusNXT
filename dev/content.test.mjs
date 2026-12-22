@@ -4,10 +4,14 @@
  */
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import worker from './worker.js';
+import '../assets/js/zip.js';
 
 globalThis.caches = { default: { match: async () => undefined, put: async () => {}, delete: async () => true } };
 
@@ -434,10 +438,136 @@ test('the list of folders has nested and empty ones', async () => {
   assert.deepEqual(await (await send('GET', '/private/@api/folders')).json(), ['private/', 'private/a/', 'private/a/b/', 'private/empty/', 'public/', 'public/c/']);
 });
 
-test('only the signed-in page has checkboxes', async () => {
+test('visitors can select and download, but have no buttons for changes', async () => {
   const { send } = setup('private/a/x.txt', 'public/a/x.txt');
   assert.match(await (await send('GET', '/private/')).text(), /data-pick="private\/a\/"/);
-  assert.doesNotMatch(await (await send('GET', '/content/')).text(), /checkbox|cb-bar|cb-dialog/);
+  const page = await (await send('GET', '/content/')).text();
+  assert.match(page, /data-pick="public\/a\/"/);
+  assert.match(page, /id="cb-download"/);
+  assert.doesNotMatch(page, /cb-move|cb-to|cb-upload|data-move|data-delete|data-new-folder|private/);
+});
+
+test('visitors can’t change anything or reach private files', async () => {
+  const { files, send } = setup('public/a/x.txt', 'private/secret.txt', 'private/f/');
+  const before = [...files.keys()];
+  const headers = { Origin: SITE };
+  for (const method of ['PUT', 'POST', 'DELETE', 'PATCH']) {
+    for (const path of ['/content/a/x.txt', '/content/a/?folder&before=9999999999999', '/content/?newfolder=x', '/content/@api/move', '/content/@api/files/public/a/x.txt']) {
+      assert.equal((await send(method, path, { headers, signedIn: false })).status, 405, `${method} ${path}`);
+    }
+    assert.equal((await send(method, '/private/@api/move', { headers, signedIn: false })).status, 401);
+  }
+  for (const path of ['secret.txt', '..%2Fprivate/secret.txt', '%2e%2e%2Fprivate%2Fsecret.txt', '@private/secret.txt', '../private/secret.txt', 'private/secret.txt', '@api/folders']) {
+    const res = await send('GET', `/content/${path}?raw`, { signedIn: false });
+    assert.ok(res.status === 404 || res.status === 401, `${path} returned ${res.status}`);
+    assert.notEqual(await res.text(), 'private/secret.txt');
+  }
+  assert.deepEqual(await index(send, '/content/?index'), ['a/x.txt']);
+  assert.deepEqual([...files.keys()], before);
+});
+
+// Zip downloads
+
+const { plan, fetchAll, build, safePath } = globalThis.cbZip;
+const listOf = (...keys) => keys.map((key) => ({ key, url: `/${key}`, size: key.length }));
+const zipNames = (picked, list) => plan(picked, list).files.map((f) => f.name);
+
+test('a zip plan keeps folders and counts overlaps once', () => {
+  const list = listOf('public/a/f/1.txt', 'public/a/f/g/2.txt', 'public/a/foo.txt', 'public/a/foobar/3.txt', 'public/b.txt');
+  assert.deepEqual(zipNames(['public/a/f/', 'public/a/f/1.txt', 'public/a/f/g/', 'public/b.txt', 'public/b.txt'], list), ['f/1.txt', 'f/g/2.txt', 'b.txt']);
+  assert.deepEqual(plan(['public/gone.txt', 'public/empty/'], list), { files: [], missing: ['public/gone.txt', 'public/empty/'] });
+});
+
+test('files with the same name all end up in the zip', () => {
+  const list = listOf('private/a/x.txt', 'private/b/x.txt', 'public/X.TXT', 'private/c/x (2).txt', 'private/d/f', 'private/f/1.txt', 'private/a/.x');
+  const names = zipNames(['private/a/x.txt', 'private/b/x.txt', 'public/X.TXT', 'private/c/x (2).txt', 'private/d/f', 'private/f/', 'private/a/.x'], list);
+  assert.equal(names.length, 7);
+  assert.equal(new Set(names.map((n) => n.toLowerCase())).size, 7);
+  assert.ok(names.includes('f/1.txt') && names.includes('f (2)'));
+});
+
+test('names in a zip are safe to unpack', () => {
+  assert.equal(safePath('../../etc/passwd'), '__/__/etc/passwd');
+  assert.equal(safePath('/a//b'), '_/a/_/b');
+  assert.equal(safePath('C:\\x/./con?.txt'), 'C__x/_/con_.txt');
+  assert.equal(safePath('日本/é ü.txt'), '日本/é ü.txt');
+});
+
+/** Runs fetchAll against made-up responses, without really waiting */
+async function download(files, respond, options = {}) {
+  const real = globalThis.fetch;
+  const log = { urls: [], waits: [] };
+  globalThis.fetch = async (url) => { log.urls.push(url); return respond(url, log.urls.filter((u) => u === url).length); };
+  try {
+    await fetchAll(files, {
+      signal: new AbortController().signal, explain: (res) => `error ${res.status}`, wait: async (seconds) => void log.waits.push(seconds), ...options,
+    });
+  } finally {
+    globalThis.fetch = real;
+  }
+  return log;
+}
+
+test('a zip opens with standard tools and has the right contents', async () => {
+  const keys = ['public/f/日本語/é ü.txt', 'public/f/a.txt', 'public/f/empty.txt', 'public/f/g/b.bin'];
+  const body = { [keys[0]]: 'こんにちは', [keys[1]]: 'hello', [keys[2]]: '', [keys[3]]: Buffer.alloc(200000, 7) };
+  const { files } = plan(['public/f/'], keys.map((key) => ({ key, url: key, size: Buffer.byteLength(body[key]) })));
+  await download(files, (url) => new Response(body[url]));
+  const dir = mkdtempSync(join(tmpdir(), 'cb-zip-'));
+  try {
+    const zip = join(dir, 'test.zip');
+    writeFileSync(zip, Buffer.from(await build(files).arrayBuffer()));
+    assert.match(execFileSync('unzip', ['-t', zip], { encoding: 'utf8' }), /No errors detected/);
+    execFileSync('python3', ['-I', '-c', 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; z.extractall(sys.argv[2])', zip, join(dir, 'out')]);
+    for (const key of keys) assert.deepEqual(readFileSync(join(dir, 'out', key.slice(7))), Buffer.from(body[key]));
+    assert.deepEqual(readdirSync(join(dir, 'out')), ['f']);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('too many requests waits as asked, then carries on', async () => {
+  const { files } = plan(['public/a', 'public/b'], listOf('public/a', 'public/b'));
+  const { waits } = await download(files, (url, nth) => {
+    if (url === '/public/a' && nth === 1) return new Response('', { status: 429, headers: { 'Retry-After': '7' } });
+    if (url === '/public/a' && nth === 2) return new Response('', { status: 429 });
+    return new Response(url.slice(1));
+  });
+  assert.deepEqual(waits, [7, 10]);
+  assert.ok(files.every((f) => f.blob && !f.problem));
+});
+
+test('a limit that doesn’t lift stops the rest', async () => {
+  const keys = Array.from({ length: 50 }, (_, i) => `public/${i}`);
+  for (const headers of [{}, { 'Retry-After': '3600' }]) {
+    const { files } = plan(keys, listOf(...keys));
+    const { urls } = await download(files, () => new Response('', { status: 429, headers }));
+    assert.ok(urls.length <= 15, `${urls.length} requests`);
+    assert.ok(files.every((f) => f.problem === 'error 429'));
+  }
+});
+
+test('failed files are named, and only they are fetched again', async () => {
+  const keys = ['public/a', 'public/b', 'public/c', 'public/d'];
+  const { files } = plan(keys, listOf(...keys));
+  await download(files, (url) => {
+    if (url === '/public/b') return new Response('', { status: 500 });
+    if (url === '/public/c') return new Response('cut');
+    if (url === '/public/d') throw new TypeError('network');
+    return new Response(url.slice(1));
+  });
+  assert.deepEqual(files.map((f) => f.problem), ['', 'error 500', 'It changed since the list was made.', 'The connection failed.']);
+  const { urls } = await download(files, (url) => new Response(url.slice(1)));
+  assert.deepEqual(urls, ['/public/b', '/public/c', '/public/d']);
+  assert.ok(files.every((f) => f.blob && !f.problem));
+});
+
+test('cancelling stops the download, also while it waits', async () => {
+  const abort = new AbortController();
+  const { files } = plan(['public/a'], listOf('public/a'));
+  const job = download(files, () => new Response('', { status: 429, headers: { 'Retry-After': '60' } }), { signal: abort.signal, wait: undefined });
+  setTimeout(() => abort.abort(), 20);
+  await assert.rejects(job, { name: 'AbortError' });
 });
 
 // The page script, with just enough of a page for the upload form

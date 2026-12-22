@@ -1,4 +1,4 @@
-/* Search and uploads for the content browser (/content/ and /private/). */
+/* Search, downloads and changes for the content browser (/content/ and /private/). */
 (function () {
 	'use strict';
 
@@ -7,6 +7,9 @@
 		node.append(...kids);
 		return node;
 	};
+
+	// Visitors only get public files, so their list doesn't name the section
+	const keyOf = (f) => `${f.section || 'public'}/${f.name}`;
 
 	// Search
 	const box = document.getElementById('cb-q');
@@ -45,12 +48,12 @@
 			const list = el('ul', { className: 'cb-found' });
 			for (const f of found.slice(0, LIMIT)) {
 				const item = el('li', {}, el('a', { href: f.url, textContent: f.name }));
+				const pick = el('input', { type: 'checkbox', ariaLabel: `Select ${f.name}` });
+				pick.dataset.pick = keyOf(f);
+				item.prepend(pick);
 				if (f.section) {
 					const remove = el('button', { type: 'button', textContent: 'Delete' });
 					remove.dataset.delete = `${f.section}/${f.name}`;
-					const pick = el('input', { type: 'checkbox', ariaLabel: `Select ${f.name}` });
-					pick.dataset.pick = `${f.section}/${f.name}`;
-					item.prepend(pick);
 					item.append(el('span', { className: 'cb-tag', textContent: f.section }), el('span', { className: 'cb-buttons' }, remove));
 				}
 				list.append(item);
@@ -115,7 +118,7 @@
 		}
 	});
 
-	// Folders. Long jobs run in batches on the server, one request after another.
+	// Folders and ticked items. Long jobs run in batches on the server, one request after another.
 	const dialog = document.getElementById('cb-dialog');
 	if (dialog) {
 		const title = document.getElementById('cb-dialog-title');
@@ -138,7 +141,7 @@
 			yes.classList.toggle('cb-danger', Boolean(danger));
 			no.hidden = !noLabel;
 			no.textContent = noLabel || '';
-			fields.hidden = true;
+			if (fields) fields.hidden = true;
 			if (!dialog.open) dialog.showModal();
 		};
 		/** Resolves to true for the yes button, and false for Cancel or Escape. */
@@ -154,9 +157,13 @@
 			show(heading, message);
 		};
 		yes.addEventListener('click', () => answer(true));
-		no.addEventListener('click', () => dialog.close());
+		no.addEventListener('click', () => {
+			dialog.close();
+			answer(false);
+		});
 		dialog.addEventListener('cancel', (e) => { if (busy) e.preventDefault(); });
-		dialog.addEventListener('close', () => answer(false));
+		// For Escape. This event can come late, when the next message is already open.
+		dialog.addEventListener('close', () => { if (!dialog.open) answer(false); });
 		window.addEventListener('beforeunload', (e) => { if (busy) e.preventDefault(); });
 
 		const run = async (task) => {
@@ -250,8 +257,93 @@
 			all.focus();
 		});
 		document.addEventListener('cb-list', () => clear('Selection cleared, because the list changed.'));
-		toNew.addEventListener('keydown', (e) => { if (e.key === 'Enter') yes.click(); });
+		toNew?.addEventListener('keydown', (e) => { if (e.key === 'Enter') yes.click(); });
 		update();
+		const chosenKeys = () => shown().filter((box) => box.checked).map((box) => box.dataset.pick);
+
+		// Downloading. One file comes straight from the server; anything more is made into a zip here, see zip.js.
+		const { MAX_FILES, MAX_BYTES, plan, fetchAll, build } = window.cbZip;
+		const megabytes = (bytes) => (bytes < 1e6 ? `${number(Math.ceil(bytes / 1000))} KB` : `${number(Math.round(bytes / 1e5) / 10)} MB`);
+		const save = (href, name) => {
+			const link = el('a', { href, download: name });
+			document.body.append(link);
+			link.click();
+			link.remove();
+		};
+		const explain = (res) => (res.status === 404 ? 'It’s no longer there.' : problem(res));
+
+		const downloadItems = async () => {
+			const chosen = chosenKeys();
+			const fetched = new Map();
+			for (;;) {
+				const index = await call('GET', box.dataset.index);
+				const { files, missing } = plan(chosen, index.map((f) => ({ key: keyOf(f), url: `${f.url}?raw`, size: f.size })));
+				const leftOut = missing.length ? `Not included, because there are no files there: ${missing.join(', ')}.` : '';
+				if (!files.length) throw new Error('There are no files in what you selected.');
+
+				if (files.length === 1 && !chosen.some((key) => key.endsWith('/'))) {
+					// Without this check, a failure would be saved as if it were the file
+					const res = await fetch(files[0].url, { method: 'HEAD', redirect: 'manual' }).catch(() => { throw new Error('The connection failed. Check it and try again.'); });
+					if (!res.ok) throw new Error(explain(res));
+					if (leftOut && !(await ask('Download 1 file?', leftOut, 'Download'))) return;
+					return save(files[0].url, files[0].key.split('/').pop());
+				}
+
+				const total = files.reduce((sum, f) => sum + f.size, 0);
+				const limit = `One zip can hold up to ${number(MAX_FILES)} files and ${megabytes(MAX_BYTES)}.`;
+				if (files.length > MAX_FILES || total > MAX_BYTES) {
+					throw new Error(`You selected ${count(files.length)}, ${megabytes(total)} in total. ${limit} Select less at a time. Nothing was downloaded.`);
+				}
+				if (!fetched.size) {
+					const reply = ask(`Download ${count(files.length)}?`, `${megabytes(total)} in total, as one zip. ${limit} ${leftOut}`, 'Download');
+					yes.focus();
+					if (!(await reply)) return;
+				}
+
+				for (const f of files) {
+					const had = fetched.get(f.url);
+					if (had?.size === f.size) Object.assign(f, { blob: had.blob, crc: had.crc });
+				}
+				const abort = new AbortController();
+				answer = () => abort.abort();
+				let pausedUntil = 0;
+				const progressText = () => {
+					const wait = Math.ceil((pausedUntil - Date.now()) / 1000);
+					const note = wait > 0 ? ` There were too many requests, so this is waiting ${number(wait)} second${wait === 1 ? '' : 's'}.` : '';
+					return `${number(files.filter((f) => f.blob).length)} of ${count(files.length)} so far…${note}`;
+				};
+				show('Downloading', progressText(), '', 'Cancel');
+				try {
+					await fetchAll(files, {
+						signal: abort.signal,
+						explain,
+						onProgress: () => { text.textContent = progressText(); },
+						onWait: (seconds) => {
+							pausedUntil = Date.now() + seconds * 1000;
+							text.textContent = progressText();
+						},
+					});
+				} catch (err) {
+					if (abort.signal.aborted) return;
+					throw err;
+				}
+				for (const f of files) if (f.blob) fetched.set(f.url, f);
+
+				const failed = files.filter((f) => !f.blob);
+				if (!failed.length) {
+					const here = bar.dataset.here.split('/').slice(1, -1).pop();
+					const folder = chosen.length === 1 ? files[0].name.split('/')[0] : here || 'files';
+					const url = URL.createObjectURL(build(files));
+					save(url, `${folder}.zip`);
+					setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+					return;
+				}
+				const names = failed.slice(0, 10).map((f) => `${f.key}: ${f.problem}`).join('\n');
+				const more = failed.length > 10 ? `\nand ${number(failed.length - 10)} more` : '';
+				if (!(await ask(`${count(failed.length)} didn’t download`, `No zip was made, because it would be incomplete.\n${names}${more}`, 'Try again'))) return;
+			}
+		};
+		document.getElementById('cb-download').addEventListener('click', () => run(downloadItems));
 
 		/** Reloads, or goes up to the nearest folder that's left when this one was moved away. */
 		const refresh = async () => {
@@ -283,7 +375,7 @@
 		};
 
 		const moveItems = async () => {
-			const chosen = shown().filter((box) => box.checked).map((box) => box.dataset.pick);
+			const chosen = chosenKeys();
 			const where = await askWhere(chosen);
 			if (!where) return;
 			const { parent, name, to } = where;
@@ -324,7 +416,7 @@
 			if (stayed.length) await tell(`${count(moved)} moved`, stayed.join(' '));
 			await refresh();
 		};
-		document.getElementById('cb-move').addEventListener('click', () => run(moveItems));
+		document.getElementById('cb-move')?.addEventListener('click', () => run(moveItems));
 
 		document.addEventListener('click', (e) => {
 			const button = e.target.closest('[data-delete-folder], [data-new-folder]');

@@ -86,7 +86,8 @@ Files live in the R2 bucket `bfjia-content`, not in this repo.
 - Code: `worker/content/`. Markdown is converted by `worker/content/markdown.js`, with no packages.
 - `/private` stays closed until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are filled in in `wrangler.toml`. They come from an Access application for `bfjia.net/private`.
 - The bucket has to exist before deploying. Leave its own public access (r2.dev or custom domain) off, or private files would be readable there.
-- Tick files and folders to move several at once. A move never replaces a file, and the page asks before it makes private files public.
+- Tick files and folders to download them, on both pages. More than one file comes as a zip, which the browser makes itself (`assets/js/zip.js`), so the Worker only sends the files. One zip holds up to 1,000 files and 500 MB.
+- Signed in, ticked files and folders can also be moved. A move never replaces a file, and the page asks before it makes private files public.
 - R2 has no real folders. One made with “New folder” is kept by an empty object whose key ends in `/`, which is never listed as a file. Visitors don’t see empty folders.
 - HTML and SVG files run in a browser sandbox, apart from the rest of the site.
 - Scripts can upload with an Access service token: `curl -T file.pdf -H "CF-Access-Client-Id: …" -H "CF-Access-Client-Secret: …" https://bfjia.net/private/@api/files/public/file.pdf`

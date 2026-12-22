@@ -21,10 +21,10 @@ const pageHeaders = (origin) => ({
   'Content-Type': 'text/html; charset=utf-8',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  // Only the site's own script file may run, so nothing inside a document can
+  // Only the site's own script files may run, so nothing inside a document can
   'Content-Security-Policy': [
     "default-src 'none'",
-    `script-src ${origin}/assets/js/content.js`,
+    `script-src ${origin}/assets/js/content.js ${origin}/assets/js/zip.js`,
     "style-src 'self' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' https: data:",

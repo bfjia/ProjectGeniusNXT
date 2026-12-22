@@ -38,7 +38,7 @@ function layout({ title, view, path, body, wide }) {
 <nav class="cb-crumbs" aria-label="Location">${crumbs.join('<span aria-hidden="true">/</span>')}</nav>
 ${body}
 </main>
-<script src="/assets/js/content.js" defer></script>
+${wide ? '<script src="/assets/js/zip.js" defer></script>\n' : ''}<script src="/assets/js/content.js" defer></script>
 </body>
 </html>`;
 }
@@ -72,7 +72,7 @@ export function folderPage({ view, dir, files, readme }) {
   const rows = [];
   const blank = view.signedIn ? '<td></td>' : '';
   const deleteFolder = (path) => `<button type="button" data-delete-folder="${escapeHtml(`${view.section}/${path}`)}">Delete folder</button>`;
-  const pick = (path, name) => (view.signedIn ? `<input type="checkbox" data-pick="${escapeHtml(`${view.section}/${path}`)}" aria-label="Select ${escapeHtml(name)}" autocomplete="off">` : '');
+  const pick = (path, name) => `<input type="checkbox" data-pick="${escapeHtml(`${view.section}/${path}`)}" aria-label="Select ${escapeHtml(name)}" autocomplete="off">`;
   if (dir) rows.push(`<tr class="cb-up"><td><a href="../">Up one folder</a></td><td></td>${blank}</tr>`);
   for (const f of folders) {
     rows.push(
@@ -94,31 +94,33 @@ export function folderPage({ view, dir, files, readme }) {
   const body = `<h1 class="cb-title">${escapeHtml(name)}</h1>
 ${view.signedIn ? `<p class="cb-actions cb-buttons"><button type="button" data-new-folder="${escapeHtml(`${view.section}/${dir}`)}">New folder</button>${dir ? deleteFolder(dir) : ''}</p>` : ''}
 <div class="cb-search"><label for="cb-q">Search file names</label><input id="cb-q" type="search" autocomplete="off" data-index="${view.indexUrl}"></div>
-${view.signedIn ? selectionBar(view, dir) : ''}<div id="cb-results" hidden></div>
+${selectionBar(view, dir)}<div id="cb-results" hidden></div>
 <div id="cb-listing">
 ${rows.length ? `<table class="cb-table"><thead><tr><th>Name</th><th>Size</th>${view.signedIn ? '<th>Change</th>' : ''}</tr></thead><tbody>\n${rows.join('\n')}\n</tbody></table>` : ''}${empty}
 ${view.signedIn ? uploadForm(view, dir) : ''}
 ${readme ? `<article class="md">${readme}</article>` : ''}
-</div>${view.signedIn ? folderDialog : ''}`;
+</div>${dialogBox(view)}`;
   return layout({ title: `${name} · Justin Jia`, view, path: dir, body, wide: true });
 }
 
 const selectionBar = (view, dir) => `<div id="cb-bar" class="cb-bar cb-buttons" data-here="${escapeHtml(`${view.section}/${dir}`)}" hidden>
 <label><input type="checkbox" id="cb-all" autocomplete="off"> Select all</label>
 <span id="cb-count" role="status"></span>
-<span id="cb-picked" hidden><button type="button" id="cb-move">Move</button><button type="button" id="cb-clear">Clear</button></span>
+<span id="cb-picked" hidden><button type="button" id="cb-download">Download</button>${view.signedIn ? '<button type="button" id="cb-move">Move</button>' : ''}<button type="button" id="cb-clear">Clear</button></span>
 </div>
 `;
 
-const folderDialog = `
-<dialog id="cb-dialog" class="cb-dialog" aria-labelledby="cb-dialog-title" aria-describedby="cb-dialog-text">
-<h2 id="cb-dialog-title"></h2>
-<p id="cb-dialog-text" aria-live="polite"></p>
-<div id="cb-dialog-fields" class="cb-fields" hidden>
+const moveFields = `<div id="cb-dialog-fields" class="cb-fields" hidden>
 <label>Move to<select id="cb-to"></select></label>
 <label>New folder inside it (optional)<input id="cb-to-new" autocomplete="off"></label>
 </div>
-<div class="cb-dialog-buttons"><button type="button" id="cb-dialog-no" autofocus>Cancel</button><button type="button" id="cb-dialog-yes"></button></div>
+`;
+
+const dialogBox = (view) => `
+<dialog id="cb-dialog" class="cb-dialog" aria-labelledby="cb-dialog-title" aria-describedby="cb-dialog-text">
+<h2 id="cb-dialog-title"></h2>
+<p id="cb-dialog-text" aria-live="polite"></p>
+${view.signedIn ? moveFields : ''}<div class="cb-dialog-buttons"><button type="button" id="cb-dialog-no" autofocus>Cancel</button><button type="button" id="cb-dialog-yes"></button></div>
 </dialog>`;
 
 function uploadForm(view, dir) {
