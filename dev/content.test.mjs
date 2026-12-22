@@ -466,6 +466,23 @@ test('visitors can’t change anything or reach private files', async () => {
   assert.deepEqual([...files.keys()], before);
 });
 
+test('visitors see paths that start at "/", and the private side keeps its name', async () => {
+  const { send } = setup('public/PBI-Agent-Kit/a & b/x.md', 'public/y.txt', 'private/z/w.txt');
+  const part = (html, pattern) => (pattern.exec(html)?.[0] ?? '').replace(/<[^>]*>/g, '');
+  const crumbs = /<nav class="cb-crumbs[\s\S]*?<\/nav>/;
+  const top = await (await send('GET', '/content/')).text();
+  assert.equal(part(top, /<h1[\s\S]*?<\/h1>/), '/Top folder');
+  assert.equal(part(top, crumbs), '');
+  assert.match(top, /<title>Content · Justin Jia<\/title>/);
+  assert.equal(part(await (await send('GET', '/content/PBI-Agent-Kit/')).text(), crumbs), '/PBI-Agent-Kit/');
+  const nested = await (await send('GET', '/content/PBI-Agent-Kit/a%20&%20b/')).text();
+  assert.equal(part(nested, crumbs), '/PBI-Agent-Kit/a &amp; b/');
+  assert.match(nested, /<a href="\/content\/" aria-label="Top folder">\/<\/a><a href="\/content\/PBI-Agent-Kit\/">PBI-Agent-Kit<\/a>/);
+  assert.equal(part(await (await send('GET', '/content/PBI-Agent-Kit/a%20&%20b/x.md')).text(), crumbs), '/PBI-Agent-Kit/a &amp; b/x.md');
+  assert.equal(part(await (await send('GET', '/private/z/')).text(), crumbs), 'private/z');
+  assert.match(await (await send('GET', '/private/')).text(), /<h1 class="cb-title">Private files<\/h1>/);
+});
+
 // Zip downloads
 
 const { plan, fetchAll, build, safePath } = globalThis.cbZip;
@@ -591,6 +608,7 @@ function openPage(respond) {
   const ids = { 'cb-upload': form, 'cb-progress': progress, 'cb-problem': problem };
   const sent = [];
   vm.runInNewContext(readFileSync(new URL('../assets/js/content.js', import.meta.url), 'utf8'), {
+    location: { pathname: '/private/' },
     document: { getElementById: (id) => ids[id] || null, createElement: make, addEventListener() {} },
     window: { addEventListener() {} },
     confirm: () => true,

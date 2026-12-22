@@ -11,6 +11,10 @@
 	// Visitors only get public files, so their list doesn't name the section
 	const keyOf = (f) => `${f.section || 'public'}/${f.name}`;
 
+	// Visitors see one tree that starts at "/"; signed in, the section comes first
+	const signedIn = /^\/private(\/|$)/.test(location.pathname);
+	const shownKey = (key) => (signedIn ? key : key.replace(/^public\//, '/'));
+
 	// Search
 	const box = document.getElementById('cb-q');
 	if (box) {
@@ -47,7 +51,7 @@
 			const count = found.length > LIMIT ? `First ${LIMIT} of ${found.length} files` : `${found.length} file${found.length === 1 ? '' : 's'}`;
 			const list = el('ul', { className: 'cb-found' });
 			for (const f of found.slice(0, LIMIT)) {
-				const item = el('li', {}, el('a', { href: f.url, textContent: f.name }));
+				const item = el('li', {}, el('a', { href: f.url, textContent: signedIn ? f.name : shownKey(keyOf(f)) }));
 				const pick = el('input', { type: 'checkbox', ariaLabel: `Select ${f.name}` });
 				pick.dataset.pick = keyOf(f);
 				item.prepend(pick);
@@ -278,7 +282,7 @@
 			for (;;) {
 				const index = await call('GET', box.dataset.index);
 				const { files, missing } = plan(chosen, index.map((f) => ({ key: keyOf(f), url: `${f.url}?raw`, size: f.size })));
-				const leftOut = missing.length ? `Not included, because there are no files there: ${missing.join(', ')}.` : '';
+				const leftOut = missing.length ? `Not included, because there are no files there: ${missing.map(shownKey).join(', ')}.` : '';
 				if (!files.length) throw new Error('There are no files in what you selected.');
 
 				if (files.length === 1 && !chosen.some((key) => key.endsWith('/'))) {
@@ -338,7 +342,7 @@
 					setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
 					return;
 				}
-				const names = failed.slice(0, 10).map((f) => `${f.key}: ${f.problem}`).join('\n');
+				const names = failed.slice(0, 10).map((f) => `${shownKey(f.key)}: ${f.problem}`).join('\n');
 				const more = failed.length > 10 ? `\nand ${number(failed.length - 10)} more` : '';
 				if (!(await ask(`${count(failed.length)} didn’t download`, `No zip was made, because it would be incomplete.\n${names}${more}`, 'Try again'))) return;
 			}

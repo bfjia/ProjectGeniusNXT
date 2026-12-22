@@ -22,7 +22,13 @@ function layout({ title, view, path, body, wide }) {
     href += encodeURIComponent(p) + (last ? '' : '/');
     crumbs.push(last ? `<span aria-current="page">${escapeHtml(p)}</span>` : `<a href="${href}">${escapeHtml(p)}</a>`);
   });
-  if (!view.signedIn) crumbs[0] = `<a href="${view.base}">content</a>`;
+  const slash = '<span aria-hidden="true">/</span>';
+  let location = `<nav class="cb-crumbs" aria-label="Location">${crumbs.join(slash)}</nav>`;
+  if (!view.signedIn) {
+    // Visitors see one tree that starts at "/", as in /docs/guides/. At the top, the heading already says so.
+    const names = crumbs.slice(1).join(slash) + (path.endsWith('/') ? slash : '');
+    location = path ? `<nav class="cb-crumbs cb-path" aria-label="Location"><a href="${view.base}" aria-label="Top folder">/</a>${names}</nav>` : '';
+  }
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -35,7 +41,7 @@ function layout({ title, view, path, body, wide }) {
 <body>
 <header class="cb-header"><a class="cb-logo" href="/profile">Justin Jia</a>${tabs}</header>
 <main class="cb-main${wide ? ' cb-wide' : ''}">
-<nav class="cb-crumbs" aria-label="Location">${crumbs.join('<span aria-hidden="true">/</span>')}</nav>
+${location}
 ${body}
 </main>
 ${wide ? '<script src="/assets/js/zip.js" defer></script>\n' : ''}<script src="/assets/js/content.js" defer></script>
@@ -91,7 +97,9 @@ export function folderPage({ view, dir, files, readme }) {
   const empty = !folders.length && !here.length ? '<p class="cb-empty">There’s nothing here yet.</p>' : '';
 
   const name = dir ? dir.replace(/\/$/, '').split('/').pop() : view.signedIn ? (view.section === 'public' ? 'Public files' : 'Private files') : 'Content';
-  const body = `<h1 class="cb-title">${escapeHtml(name)}</h1>
+  // The tab keeps a name, because "/" says little there
+  const heading = dir || view.signedIn ? escapeHtml(name) : '<span aria-hidden="true">/</span><span class="cb-hidden">Top folder</span>';
+  const body = `<h1 class="cb-title">${heading}</h1>
 ${view.signedIn ? `<p class="cb-actions cb-buttons"><button type="button" data-new-folder="${escapeHtml(`${view.section}/${dir}`)}">New folder</button>${dir ? deleteFolder(dir) : ''}</p>` : ''}
 <div class="cb-search"><label for="cb-q">Search file names</label><input id="cb-q" type="search" autocomplete="off" data-index="${view.indexUrl}"></div>
 ${selectionBar(view, dir)}<div id="cb-results" hidden></div>
