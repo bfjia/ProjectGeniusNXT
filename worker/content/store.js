@@ -1,5 +1,6 @@
 /**
  * Files in the R2 bucket (binding: CONTENT). Keys start with public/ or private/.
+ * A key ending in "/" is an empty marker that keeps a folder made on the page; it's never shown as a file.
  * Every key is built from a section chosen by the route, so a request can't cross into the other one.
  */
 
@@ -13,6 +14,8 @@ export const MAX_FILES = 10;
 
 /** How long visitors may see an old version of the public file list */
 const LIST_SECONDS = 60;
+
+export const isMarker = (path) => path.endsWith('/');
 
 export class StoreError extends Error {
   constructor(status, message) {
@@ -38,12 +41,13 @@ async function listAll(env, section) {
     for (const o of page.objects) files.push({ path: o.key.slice(prefix.length), size: o.size });
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  return files.filter((f) => f.path && !f.path.endsWith('/'));
+  return files.filter((f) => f.path);
 }
 
 /**
  * Files in one section, with paths relative to it. The public list is cached for visitors;
- * `fresh` skips that. The private list is always fresh and never cached.
+ * `fresh` skips that. The private list is always fresh and never cached. Folder markers are only
+ * in fresh lists, so visitors don't see empty folders.
  */
 export async function listSection(env, ctx, section, { fresh = false } = {}) {
   if (section !== 'public' || fresh) return listAll(env, section);
@@ -51,7 +55,7 @@ export async function listSection(env, ctx, section, { fresh = false } = {}) {
   const key = cacheKey('list/public');
   const hit = await caches.default.match(key);
   if (hit) return hit.json();
-  const files = await listAll(env, 'public');
+  const files = (await listAll(env, 'public')).filter((f) => !isMarker(f.path));
   ctx.waitUntil(
     caches.default.put(key, new Response(JSON.stringify(files), { headers: { 'Cache-Control': `max-age=${LIST_SECONDS}` } }))
   );
@@ -99,36 +103,47 @@ export async function nearestFolder(env, section, path) {
   return '';
 }
 
+export async function folderExists(env, section, path) {
+  return (await bucket(env).list({ prefix: `${section}/${path}/`, limit: 1 })).objects.length > 0;
+}
+
+export async function makeFolder(env, section, path) {
+  await bucket(env).put(`${section}/${path}/`, new Uint8Array(0));
+  await changed(section);
+}
+
 export async function deleteFile(env, section, path) {
   await bucket(env).delete(`${section}/${path}`);
   await changed(section);
 }
 
 /**
- * Counts the files under a folder (no trailing slash), nested ones included. `before` is the newest
- * upload time among them. Passed back in, it leaves out anything added or replaced since.
+ * Counts the files under a folder (no trailing slash), nested ones included, and its folder markers.
+ * `before` is the newest upload time among them. Passed back in, it leaves out anything added or replaced since.
  */
 export async function countFolder(env, section, path, before = Infinity) {
   const prefix = `${section}/${path}/`;
   let files = 0;
+  let markers = 0;
   let newest = 0;
   let cursor;
   do {
     const page = await bucket(env).list({ prefix, cursor });
-    for (const { uploaded } of page.objects) {
+    for (const { key, uploaded } of page.objects) {
       if (uploaded.getTime() > before) continue;
-      files++;
+      if (isMarker(key)) markers++;
+      else files++;
       newest = Math.max(newest, uploaded.getTime());
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  return { files, before: newest };
+  return { files, markers, before: newest };
 }
 
 /**
- * Deletes one batch of files under a folder, skipping any uploaded later than `before`.
+ * Deletes one batch of files and markers under a folder, skipping any uploaded later than `before`.
  * `after` is where the last batch stopped, relative to the folder. The result has the next one,
- * or null when finished. It goes by name because a list cursor may not survive deletes.
+ * or null when finished. The counts are of files only. It goes by name because a list cursor may not survive deletes.
  */
 export async function deleteFolderBatch(env, section, path, before, after) {
   const prefix = `${section}/${path}/`;
@@ -140,7 +155,9 @@ export async function deleteFolderBatch(env, section, path, before, after) {
     await changed(section);
   }
   const last = page.objects.at(-1);
-  return { deleted: keys.length, kept: page.objects.length - keys.length, after: page.truncated && last ? last.key.slice(prefix.length) : null };
+  const count = (list) => list.filter((key) => !isMarker(key)).length;
+  const deleted = count(keys);
+  return { deleted, kept: count(page.objects.map((o) => o.key)) - deleted, after: page.truncated && last ? last.key.slice(prefix.length) : null };
 }
 
 export async function moveFile(env, from, to) {

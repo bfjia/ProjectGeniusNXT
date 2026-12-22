@@ -1,7 +1,7 @@
 /** HTML for the content browser, Markdown pages and messages. */
 
 import { escapeHtml } from './markdown.js';
-import { MAX_FILE, MAX_FILES } from './store.js';
+import { MAX_FILE, MAX_FILES, isMarker } from './store.js';
 import { formatSize } from './types.js';
 
 export const encodePath = (path) => path.split('/').map(encodeURIComponent).join('/');
@@ -47,19 +47,22 @@ ${body}
 export function children(files, dir) {
   const folders = new Map();
   const here = [];
+  let found = !dir;
   for (const f of files) {
     if (!f.path.startsWith(dir)) continue;
+    found = true;
     const rest = f.path.slice(dir.length);
+    if (!rest) continue;
     const slash = rest.indexOf('/');
     if (slash < 0) here.push({ name: rest, size: f.size });
     else {
       const name = rest.slice(0, slash);
       const entry = folders.get(name) || { name, count: 0 };
-      entry.count++;
+      if (!isMarker(f.path)) entry.count++;
       folders.set(name, entry);
     }
   }
-  if (dir && !here.length && !folders.size) return null;
+  if (!found) return null;
   const byName = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: true });
   return { folders: [...folders.values()].sort(byName), files: here.sort(byName) };
 }
@@ -72,7 +75,7 @@ export function folderPage({ view, dir, files, readme }) {
   if (dir) rows.push(`<tr class="cb-up"><td><a href="../">Up one folder</a></td><td></td>${blank}</tr>`);
   for (const f of folders) {
     rows.push(
-      `<tr class="cb-folder"><td><a href="${encodeURIComponent(f.name)}/">${escapeHtml(f.name)}</a></td><td>${f.count} file${f.count === 1 ? '' : 's'}</td>${
+      `<tr class="cb-folder"><td><a href="${encodeURIComponent(f.name)}/">${escapeHtml(f.name)}</a></td><td>${f.count ? `${f.count} file${f.count === 1 ? '' : 's'}` : 'Empty'}</td>${
         view.signedIn ? `<td class="cb-buttons">${deleteFolder(`${dir}${f.name}/`)}</td>` : ''}</tr>`
     );
   }
@@ -88,7 +91,7 @@ export function folderPage({ view, dir, files, readme }) {
 
   const name = dir ? dir.replace(/\/$/, '').split('/').pop() : view.signedIn ? (view.section === 'public' ? 'Public files' : 'Private files') : 'Content';
   const body = `<h1 class="cb-title">${escapeHtml(name)}</h1>
-${view.signedIn && dir ? `<p class="cb-actions cb-buttons">${deleteFolder(dir)}</p>` : ''}
+${view.signedIn ? `<p class="cb-actions cb-buttons"><button type="button" data-new-folder="${escapeHtml(`${view.section}/${dir}`)}">New folder</button>${dir ? deleteFolder(dir) : ''}</p>` : ''}
 <div class="cb-search"><label for="cb-q">Search file names</label><input id="cb-q" type="search" autocomplete="off" data-index="${view.indexUrl}"></div>
 <div id="cb-results" hidden></div>
 <div id="cb-listing">
@@ -101,9 +104,9 @@ ${readme ? `<article class="md">${readme}</article>` : ''}
 
 const folderDialog = `
 <dialog id="cb-dialog" class="cb-dialog" aria-labelledby="cb-dialog-title" aria-describedby="cb-dialog-text">
-<h2 id="cb-dialog-title">Delete this folder?</h2>
+<h2 id="cb-dialog-title"></h2>
 <p id="cb-dialog-text" aria-live="polite"></p>
-<div class="cb-dialog-buttons"><button type="button" id="cb-dialog-cancel" autofocus>Cancel</button><button type="button" id="cb-dialog-delete" class="cb-danger"></button></div>
+<div class="cb-dialog-buttons"><button type="button" id="cb-dialog-no" autofocus>Cancel</button><button type="button" id="cb-dialog-yes"></button></div>
 </dialog>`;
 
 function uploadForm(view, dir) {

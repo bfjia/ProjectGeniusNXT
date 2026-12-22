@@ -4,9 +4,10 @@
  * All under /private/@api/files/<section>/<path>:
  *   PUT                          upload (If-None-Match: * refuses to replace)
  *   DELETE                       delete one file, returns { folder } to show next
- *   GET ?folder                  count the files in <path>/, returns { files, before }
+ *   GET ?folder                  count the files in <path>/, returns { files, markers, before }
  *   DELETE ?folder&before=…      delete a batch of them, returns { deleted, kept, after, folder };
  *                                repeat with &after=… until after is null
+ *   POST ?newfolder=<name>        make a folder inside <path>/
  *   POST ?move=<section>/<path>  move or rename; never replaces
  *   POST ?parts                  start a large upload, returns { id }
  *   PUT ?id=…&part=1             upload one part
@@ -16,7 +17,7 @@
 
 import { encodePath } from './pages.js';
 import {
-  MAX_REQUEST, SECTIONS, StoreError, cancelParts, countFolder, deleteFile, deleteFolderBatch, exists, finishParts, moveFile, nearestFolder, pathProblem, startParts, writeFile, writePart,
+  MAX_REQUEST, SECTIONS, StoreError, cancelParts, countFolder, deleteFile, deleteFolderBatch, folderExists, exists, finishParts, isMarker, makeFolder, moveFile, nearestFolder, pathProblem, startParts, writeFile, writePart,
 } from './store.js';
 
 const json = (data, status = 200) =>
@@ -46,6 +47,11 @@ function folderPath({ path }) {
   const folder = path.slice(0, -1);
   checkName({ path: folder });
   return folder;
+}
+
+/** Folders have their own requests, so a folder's marker can't be deleted or moved like a file. */
+function checkFile({ path }) {
+  if (isMarker(path)) throw new StoreError(400, 'That’s a folder, not a file.');
 }
 
 const cutoff = (value) => {
@@ -108,12 +114,23 @@ export async function handleApi(request, env, url, target) {
         await cancelParts(env, section, path, id);
         return json({ ok: true });
       }
+      checkFile(file);
       // R2 has no real folders or links: only a file with exactly this key can match
       if (!(await exists(env, section, path))) throw new StoreError(404, 'That file no longer exists.');
       await deleteFile(env, section, path);
       return json({ ok: true, folder: await folderAddress(env, section, path) });
     }
+    if (request.method === 'POST' && q.has('newfolder')) {
+      const name = q.get('newfolder');
+      if (name.includes('/')) throw new StoreError(400, 'A folder name can’t contain “/”.');
+      const made = (path === '' ? '' : `${folderPath(file)}/`) + name;
+      checkName({ path: made });
+      if ((await exists(env, section, made)) || (await folderExists(env, section, made))) throw new StoreError(409, `“${name}” already exists here.`);
+      await makeFolder(env, section, made);
+      return json({ ok: true }, 201);
+    }
     if (request.method === 'POST' && q.has('move')) {
+      checkFile(file);
       const to = parseTarget(q.get('move'));
       checkName(to);
       if (await exists(env, to.section, to.path)) throw new StoreError(412, `“${to.path}” already exists in ${to.section}.`);

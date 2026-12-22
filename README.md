@@ -81,11 +81,12 @@ Files live in the R2 bucket `bfjia-content`, not in this repo.
 | Address | Bucket folder | Who can see it |
 |---|---|---|
 | `/content/` | `public/` | Everyone |
-| `/private/` | `private/` | Only people Cloudflare Access lets in. Uploading (up to 10 files at once, no folders), moving and deleting files, and deleting whole folders, are here too. |
+| `/private/` | `private/` | Only people Cloudflare Access lets in. Uploading (up to 10 files at once, no folders), moving and deleting files, and making and deleting folders, are here too. |
 
 - Code: `worker/content/`. Markdown is converted by `worker/content/markdown.js`, with no packages.
 - `/private` stays closed until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are filled in in `wrangler.toml`. They come from an Access application for `bfjia.net/private`.
 - The bucket has to exist before deploying. Leave its own public access (r2.dev or custom domain) off, or private files would be readable there.
+- R2 has no real folders. One made with “New folder” is kept by an empty object whose key ends in `/`, which is never listed as a file. Visitors don’t see empty folders.
 - HTML and SVG files run in a browser sandbox, apart from the rest of the site.
 - Scripts can upload with an Access service token: `curl -T file.pdf -H "CF-Access-Client-Id: …" -H "CF-Access-Client-Secret: …" https://bfjia.net/private/@api/files/public/file.pdf`
 

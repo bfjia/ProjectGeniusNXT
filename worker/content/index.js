@@ -12,7 +12,7 @@ import { checkAccess } from './access.js';
 import { handleApi } from './api.js';
 import { RENDER_VERSION, renderMarkdown } from './markdown.js';
 import { children, encodePath, folderPage, markdownPage, messagePage } from './pages.js';
-import { StoreError, cacheKey, listSection, readFile } from './store.js';
+import { StoreError, cacheKey, isMarker, listSection, readFile } from './store.js';
 import { fileHeaders, isMarkdown } from './types.js';
 
 const MAX_MARKDOWN = 2 * 1024 * 1024;
@@ -125,7 +125,7 @@ async function serve(request, env, ctx, url, view, path, notFound) {
     const all = await Promise.all(lists.map((s) => listSection(env, ctx, s, { fresh: signedIn })));
     return json(
       all.flatMap((files, i) =>
-        files.map((f) => ({
+        files.filter((f) => !isMarker(f.path)).map((f) => ({
           name: f.path,
           url: (!signedIn ? '/content/' : lists[i] === 'private' ? '/private/' : '/private/@public/') + encodePath(f.path),
           size: f.size,

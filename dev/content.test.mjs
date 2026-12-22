@@ -213,6 +213,77 @@ test('folders have a delete button, but the top level and visitors don’t', asy
   assert.deepEqual(await buttons('/content/'), []);
 });
 
+const mkdir = (send, parent, name, options) => send('POST', `${API}${parent}?newfolder=${encodeURIComponent(name)}`, options);
+const index = async (send, path = '/private/?index') => (await (await send('GET', path)).json()).map((f) => f.name);
+
+test('a new folder shows up empty, opens, and never counts as a file', async () => {
+  const { send } = setup('private/a/x.txt');
+  assert.equal((await mkdir(send, 'private/a/', 'new one', { headers: { Origin: SITE } })).status, 201);
+  assert.equal((await mkdir(send, 'private/', 'top')).status, 201);
+  const parent = await (await send('GET', '/private/a/')).text();
+  assert.match(parent, /href="new%20one\/">new one<\/a><\/td><td>Empty</);
+  assert.match(await (await send('GET', '/private/')).text(), /href="a\/">a<\/a><\/td><td>1 file</);
+  const inside = await send('GET', '/private/a/new%20one/');
+  assert.equal(inside.status, 200);
+  assert.match(await inside.text(), /There’s nothing here yet/);
+  assert.equal((await send('GET', '/private/a/new%20one')).status, 302);
+  assert.deepEqual(await index(send), ['a/x.txt']);
+});
+
+test('a new folder stays when its last file is deleted or moved out', async () => {
+  const { files, send } = setup();
+  await mkdir(send, 'private/', 'f');
+  for (const name of ['1.txt', '2.txt']) await send('PUT', `${API}private/f/${name}`, { headers: { 'Content-Length': '1' }, body: 'x' });
+  assert.equal((await (await send('DELETE', `${API}private/f/1.txt`)).json()).folder, '/private/f/');
+  assert.equal((await send('POST', `${API}private/f/2.txt?move=private/2.txt`)).status, 200);
+  assert.deepEqual([...files.keys()].sort(), ['private/2.txt', 'private/f/']);
+  assert.equal((await send('GET', '/private/f/')).status, 200);
+});
+
+test('a taken or invalid folder name changes nothing', async () => {
+  const { files, send } = setup('private/a/x.txt', 'private/file');
+  await mkdir(send, 'private/', 'empty');
+  const before = [...files.keys()];
+  for (const name of ['a', 'file', 'empty']) assert.equal((await mkdir(send, 'private/', name)).status, 409, name);
+  for (const name of ['', ' ', '.', '..', '.git', '@api', 'a/b', '/', 'x/', 'a\\b', 'a\nb', 'x'.repeat(901)]) {
+    assert.equal((await mkdir(send, 'private/', name)).status, 400, JSON.stringify(name));
+  }
+  assert.equal((await mkdir(send, 'other/', 'x')).status, 400);
+  assert.equal((await mkdir(send, 'private/a', 'x')).status, 400);
+  assert.equal((await mkdir(send, 'private/', 'x', { signedIn: false })).status, 401);
+  assert.equal((await mkdir(send, 'private/', 'x', { headers: { Origin: 'https://evil.example' } })).status, 403);
+  assert.deepEqual([...files.keys()], before);
+});
+
+test('a folder’s marker can’t be used as a file', async () => {
+  const { files, send } = setup();
+  await mkdir(send, 'private/', 'f');
+  assert.equal((await send('PUT', `${API}private/f/`, { headers: { 'Content-Length': '1' }, body: 'x' })).status, 400);
+  assert.equal((await send('DELETE', `${API}private/f/`)).status, 400);
+  assert.equal((await send('POST', `${API}private/f/?move=private/g`)).status, 400);
+  assert.match((await send('GET', '/private/f/?raw')).headers.get('Content-Type'), /text\/html/);
+  assert.equal(files.get('private/f/'), '');
+});
+
+test('visitors don’t see empty folders', async () => {
+  const { send } = setup('public/d/e.txt');
+  await mkdir(send, 'public/', 'nobody-here');
+  assert.doesNotMatch(await (await send('GET', '/content/')).text(), /nobody-here/);
+  assert.equal((await send('GET', '/content/nobody-here/')).status, 404);
+  assert.deepEqual(await index(send, '/content/?index'), ['d/e.txt']);
+  assert.match(await (await send('GET', '/private/@public/')).text(), /nobody-here/);
+});
+
+test('deleting a folder takes its markers, and an empty one can be deleted', async () => {
+  const { files, send, deleteFolder } = setup('private/keep.txt');
+  await mkdir(send, 'private/', 'f');
+  await mkdir(send, 'private/f/', 'inner');
+  const { total, batches } = await deleteFolder('private/f/');
+  assert.equal(total, 0);
+  assert.equal(batches[0].folder, '/private/');
+  assert.deepEqual([...files.keys()], ['private/keep.txt']);
+});
+
 // The page script, with just enough of a page for the upload form
 
 function openPage(respond) {
