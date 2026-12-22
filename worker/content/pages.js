@@ -10,8 +10,8 @@ export const encodePath = (path) => path.split('/').map(encodeURIComponent).join
 function layout({ title, view, path, body, wide }) {
   const tab = (href, label, active) => `<a href="${href}"${active ? ' aria-current="page"' : ''}>${label}</a>`;
   const tabs = view.signedIn
-    ? `<nav class="cb-tabs" aria-label="Section">${tab('/private/', 'Private', view.section === 'private')}${tab(
-        '/private/@public/', 'Public', view.section === 'public')}</nav>`
+    ? `<header class="cb-header"><nav class="cb-tabs" aria-label="Section">${tab('/private/', 'Private', view.section === 'private')}${tab(
+        '/private/@public/', 'Public', view.section === 'public')}</nav></header>\n`
     : '';
 
   const parts = path ? path.replace(/\/$/, '').split('/') : [];
@@ -39,8 +39,7 @@ function layout({ title, view, path, body, wide }) {
 <link rel="stylesheet" href="/assets/css/content.css">
 </head>
 <body>
-<header class="cb-header"><a class="cb-logo" href="/profile">Justin Jia</a>${tabs}</header>
-<main class="cb-main${wide ? ' cb-wide' : ''}">
+${tabs}<main class="cb-main${wide ? ' cb-wide' : ''}">
 ${location}
 ${body}
 </main>
@@ -161,6 +160,5 @@ export function messagePage(title, text) {
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title><link rel="stylesheet" href="/assets/css/content.css"></head>
-<body><header class="cb-header"><a class="cb-logo" href="/profile">Justin Jia</a></header>
-<main class="cb-main"><h1 class="cb-title">${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p></main></body></html>`;
+<body><main class="cb-main"><h1 class="cb-title">${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p></main></body></html>`;
 }

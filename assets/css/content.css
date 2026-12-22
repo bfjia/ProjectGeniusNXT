@@ -29,26 +29,10 @@ a:hover { text-decoration-thickness: 2px; }
 h1, h2, h3, h4, h5, h6 { font-family: var(--sans); font-weight: 900; line-height: 1.25; }
 
 .cb-header {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 1rem;
 	max-width: 72rem;
 	margin: 0 auto;
 	padding: 1.5rem 1.25rem;
 }
-
-.cb-logo {
-	border: 3px solid #fff;
-	color: #fff;
-	font: 900 1.25rem/1 var(--sans);
-	letter-spacing: 0.075em;
-	padding: 0.6rem 1rem;
-	text-decoration: none;
-	text-transform: uppercase;
-}
-.cb-logo:hover { border-color: var(--accent); color: var(--accent); }
 
 .cb-tabs { display: flex; gap: 0.5rem; }
 .cb-tabs a {
@@ -69,6 +53,8 @@ h1, h2, h3, h4, h5, h6 { font-family: var(--sans); font-weight: 900; line-height
 	padding: 2rem 1.25rem 5rem;
 	background: #fff;
 }
+/* Pages without tabs */
+.cb-main:first-child { min-height: 100vh; }
 .cb-main > * { max-width: 48rem; margin-left: auto; margin-right: auto; }
 .cb-main.cb-wide > * { max-width: 60rem; }
 

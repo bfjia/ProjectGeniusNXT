@@ -483,6 +483,14 @@ test('visitors see paths that start at "/", and the private side keeps its name'
   assert.match(await (await send('GET', '/private/')).text(), /<h1 class="cb-title">Private files<\/h1>/);
 });
 
+test('only the signed-in pages have a header, with just the tabs', async () => {
+  const { send } = setup('public/x.md', 'private/y.md');
+  for (const path of ['/content/', '/content/x.md']) assert.doesNotMatch(await (await send('GET', path)).text(), /<header|cb-logo|href="\/profile"/);
+  for (const path of ['/private/', '/private/y.md']) {
+    assert.match(await (await send('GET', path)).text(), /<header class="cb-header"><nav class="cb-tabs" aria-label="Section"><a href="\/private\/" aria-current="page">Private<\/a><a href="\/private\/@public\/">Public<\/a><\/nav><\/header>/);
+  }
+});
+
 // Zip downloads
 
 const { plan, fetchAll, build, safePath } = globalThis.cbZip;
