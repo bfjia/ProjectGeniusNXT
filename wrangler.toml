@@ -26,6 +26,6 @@ bucket_name = "bfjia-content"
 [vars]
 # From the Access application. While these are empty, /private stays closed to everyone.
 ACCESS_TEAM_DOMAIN = "" # https://<team>.cloudflareaccess.com
-ACCESS_AUD = ""
+ACCESS_AUD = "b460b07f4205b627dba3fc4358eb106b643fa68807b18256c1d3e1c0e136a1bf"
 
 # Deploy with: npx wrangler deploy
