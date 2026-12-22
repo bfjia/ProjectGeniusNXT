@@ -76,7 +76,7 @@ dev/start.sh
 
 ### Shared files (`/content` and `/private`)
 
-Files live in the R2 bucket `bfjia-content`, not in this repo.
+Files live in the R2 bucket `bfjia-content`, not in this repo. For a plain-language guide to using it and setting it up, see [GUIDE.md](GUIDE.md).
 
 | Address | Bucket folder | Who can see it |
 |---|---|---|

@@ -18,6 +18,7 @@ robots.txt
 /content/
 /docs/
 dev/
+/GUIDE.md
 .wrangler/
 node_modules/
 .dev.vars*
