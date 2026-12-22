@@ -68,10 +68,12 @@ export function folderPage({ view, dir, files, readme }) {
   const { folders, files: here } = children(files, dir);
   const rows = [];
   const blank = view.signedIn ? '<td></td>' : '';
+  const deleteFolder = (path) => `<button type="button" data-delete-folder="${escapeHtml(`${view.section}/${path}`)}">Delete folder</button>`;
   if (dir) rows.push(`<tr class="cb-up"><td><a href="../">Up one folder</a></td><td></td>${blank}</tr>`);
   for (const f of folders) {
     rows.push(
-      `<tr class="cb-folder"><td><a href="${encodeURIComponent(f.name)}/">${escapeHtml(f.name)}</a></td><td>${f.count} file${f.count === 1 ? '' : 's'}</td>${blank}</tr>`
+      `<tr class="cb-folder"><td><a href="${encodeURIComponent(f.name)}/">${escapeHtml(f.name)}</a></td><td>${f.count} file${f.count === 1 ? '' : 's'}</td>${
+        view.signedIn ? `<td class="cb-buttons">${deleteFolder(`${dir}${f.name}/`)}</td>` : ''}</tr>`
     );
   }
   for (const f of here) {
@@ -86,15 +88,23 @@ export function folderPage({ view, dir, files, readme }) {
 
   const name = dir ? dir.replace(/\/$/, '').split('/').pop() : view.signedIn ? (view.section === 'public' ? 'Public files' : 'Private files') : 'Content';
   const body = `<h1 class="cb-title">${escapeHtml(name)}</h1>
+${view.signedIn && dir ? `<p class="cb-actions cb-buttons">${deleteFolder(dir)}</p>` : ''}
 <div class="cb-search"><label for="cb-q">Search file names</label><input id="cb-q" type="search" autocomplete="off" data-index="${view.indexUrl}"></div>
 <div id="cb-results" hidden></div>
 <div id="cb-listing">
 ${rows.length ? `<table class="cb-table"><thead><tr><th>Name</th><th>Size</th>${view.signedIn ? '<th>Change</th>' : ''}</tr></thead><tbody>\n${rows.join('\n')}\n</tbody></table>` : ''}${empty}
 ${view.signedIn ? uploadForm(view, dir) : ''}
 ${readme ? `<article class="md">${readme}</article>` : ''}
-</div>`;
+</div>${view.signedIn ? folderDialog : ''}`;
   return layout({ title: `${name} · Justin Jia`, view, path: dir, body, wide: true });
 }
+
+const folderDialog = `
+<dialog id="cb-dialog" class="cb-dialog" aria-labelledby="cb-dialog-title" aria-describedby="cb-dialog-text">
+<h2 id="cb-dialog-title">Delete this folder?</h2>
+<p id="cb-dialog-text" aria-live="polite"></p>
+<div class="cb-dialog-buttons"><button type="button" id="cb-dialog-cancel" autofocus>Cancel</button><button type="button" id="cb-dialog-delete" class="cb-danger"></button></div>
+</dialog>`;
 
 function uploadForm(view, dir) {
   const option = (value, label) => `<option value="${value}"${view.section === value ? ' selected' : ''}>${label}</option>`;

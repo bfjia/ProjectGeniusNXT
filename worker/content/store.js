@@ -104,6 +104,45 @@ export async function deleteFile(env, section, path) {
   await changed(section);
 }
 
+/**
+ * Counts the files under a folder (no trailing slash), nested ones included. `before` is the newest
+ * upload time among them. Passed back in, it leaves out anything added or replaced since.
+ */
+export async function countFolder(env, section, path, before = Infinity) {
+  const prefix = `${section}/${path}/`;
+  let files = 0;
+  let newest = 0;
+  let cursor;
+  do {
+    const page = await bucket(env).list({ prefix, cursor });
+    for (const { uploaded } of page.objects) {
+      if (uploaded.getTime() > before) continue;
+      files++;
+      newest = Math.max(newest, uploaded.getTime());
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return { files, before: newest };
+}
+
+/**
+ * Deletes one batch of files under a folder, skipping any uploaded later than `before`.
+ * `after` is where the last batch stopped, relative to the folder. The result has the next one,
+ * or null when finished. It goes by name because a list cursor may not survive deletes.
+ */
+export async function deleteFolderBatch(env, section, path, before, after) {
+  const prefix = `${section}/${path}/`;
+  // R2 lists and deletes at most 1000 at a time
+  const page = await bucket(env).list({ prefix, limit: 1000, ...(after && { startAfter: prefix + after }) });
+  const keys = page.objects.filter((o) => o.uploaded.getTime() <= before).map((o) => o.key);
+  if (keys.length) {
+    await bucket(env).delete(keys);
+    await changed(section);
+  }
+  const last = page.objects.at(-1);
+  return { deleted: keys.length, kept: page.objects.length - keys.length, after: page.truncated && last ? last.key.slice(prefix.length) : null };
+}
+
 export async function moveFile(env, from, to) {
   const source = await readFile(env, from.section, from.path);
   if (!source) throw new StoreError(404, 'That file no longer exists.');

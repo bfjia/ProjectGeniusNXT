@@ -17,15 +17,25 @@ const MISSING_PAGE = 'missing page';
 
 function setup(...keys) {
   const files = new Map(keys.map((k) => [k, 'x']));
+  const times = new Map();
+  const calls = { delete: [], failDelete: 0 };
   const CONTENT = {
     head: async (k) => (files.has(k) ? { key: k } : null),
     put: async (k, body) => void files.set(k, await new Response(body).text()),
-    delete: async (k) => void files.delete(k),
+    delete: async (k) => {
+      const list = [].concat(k);
+      assert.ok(list.length <= 1000, 'R2 deletes at most 1000 files at a time');
+      calls.delete.push(list.length);
+      if (calls.delete.length === calls.failDelete) throw new Error('storage failed');
+      list.forEach((one) => files.delete(one));
+    },
     get: async (k) => (files.has(k) ? { body: files.get(k), size: files.get(k).length, httpEtag: '"1"', etag: '1', text: async () => files.get(k) } : null),
-    list: async ({ prefix, limit = 1000 }) => ({
-      objects: [...files.keys()].filter((k) => k.startsWith(prefix)).slice(0, limit).map((key) => ({ key, size: 1 })),
-      truncated: false,
-    }),
+    list: async ({ prefix, limit = 1000, cursor = '', startAfter = '' }) => {
+      const found = [...files.keys()].sort().filter((k) => k.startsWith(prefix) && k > cursor && k > startAfter);
+      const objects = found.slice(0, limit).map((key) => ({ key, size: 1, uploaded: new Date(times.get(key) ?? 1000) }));
+      const truncated = found.length > limit;
+      return { objects, truncated, ...(truncated && { cursor: objects.at(-1).key }) };
+    },
   };
   const env = { CONTENT, ASSETS: { fetch: async () => new Response(MISSING_PAGE) } };
   const send = (method, path, { headers = {}, body, signedIn = true } = {}) =>
@@ -34,7 +44,20 @@ function setup(...keys) {
       env,
       { waitUntil() {} }
     );
-  return { files, env, send };
+  /** Counts, then deletes batch by batch, as the page does */
+  const deleteFolder = async (key) => {
+    const { files: total, before } = await (await send('GET', `${API}${key}?folder`)).json();
+    const batches = [];
+    let after = null;
+    do {
+      const at = after === null ? '' : `&after=${encodeURIComponent(after)}`;
+      const res = await send('DELETE', `${API}${key}?folder&before=${before}${at}`, { headers: { Origin: SITE } });
+      batches.push({ status: res.status, ...(await res.json()) });
+      after = batches.at(-1).after ?? null;
+    } while (after !== null);
+    return { total, before, batches };
+  };
+  return { files, times, calls, env, send, deleteFolder };
 }
 
 test('deletes a nested file and says which folder is left', async () => {
@@ -100,6 +123,94 @@ test('the page has the cap and no folder upload, and nested files still open', a
   assert.doesNotMatch(html, /webkitdirectory|name="tree"/);
   assert.match(await (await send('GET', '/private/a/b/')).text(), /data-delete="private\/a\/b\/c\.json"/);
   assert.equal((await send('GET', '/private/a/b/c.json')).status, 200);
+});
+
+test('deletes a folder with its subfolders, and nothing with a similar name', async () => {
+  const others = ['private/a/foo', 'private/a/foo.txt', 'private/a/foobar/x.txt', 'private/foo/x.txt', 'public/a/foo/x.txt'];
+  const { files, deleteFolder } = setup('private/a/foo/1.txt', 'private/a/foo/b/c/2.txt', ...others);
+  const { total, batches } = await deleteFolder('private/a/foo/');
+  assert.equal(total, 2);
+  assert.deepEqual(batches, [{ status: 200, deleted: 2, kept: 0, after: null, folder: '/private/a/' }]);
+  assert.deepEqual([...files.keys()].sort(), [...others].sort());
+});
+
+test('a section, a file or a path with ".." can’t be deleted as a folder', async () => {
+  const { files, send } = setup('private/a/b.txt', 'public/c.txt', 'other/d.txt');
+  for (const path of [
+    '', '/', 'private', 'private/', 'private//', 'public/', 'other/', 'private/a', 'private/a/b.txt', 'private/a//', 'private/a/../',
+    'private/../', 'private/..%2F', 'private/a/..%2F..%2Fpublic/', 'private/%2e%2e%2Fother/', 'private/.%2F', 'private/%20/', 'private/a%5C..%5C/',
+  ]) {
+    for (const method of ['GET', 'DELETE']) {
+      const res = await send(method, `${API}${path}?folder&before=9999999999999`);
+      assert.equal(res.status, 400, `${method} ${path}`);
+    }
+  }
+  assert.equal(files.size, 3);
+});
+
+test('a folder is only deleted with a cutoff from counting it', async () => {
+  const { files, send } = setup('private/a/b.txt');
+  for (const query of ['?folder', '?folder&before=', '?folder&before=x', '?folder&before=-1', '?folder&before=Infinity']) {
+    assert.equal((await send('DELETE', `${API}private/a/${query}`)).status, 400);
+  }
+  assert.equal(files.size, 1);
+});
+
+test('folder deletes need a sign-in and this site’s origin', async () => {
+  const { files, send } = setup('private/a/b.txt');
+  const path = `${API}private/a/?folder&before=9999999999999`;
+  assert.equal((await send('DELETE', path, { signedIn: false })).status, 401);
+  assert.equal((await send('GET', path, { signedIn: false })).status, 401);
+  assert.equal((await send('DELETE', path, { headers: { Origin: 'https://evil.example' } })).status, 403);
+  assert.equal(files.size, 1);
+});
+
+const many = (n) => Array.from({ length: n }, (_, i) => `private/big/${i % 7}/${i}.txt`);
+
+test('a big folder takes one request per 1000 files', async () => {
+  const { files, calls, deleteFolder } = setup(...many(2500), 'private/keep.txt');
+  const { total, batches } = await deleteFolder('private/big/');
+  assert.equal(total, 2500);
+  assert.deepEqual(calls.delete, [1000, 1000, 500]);
+  assert.equal(batches.at(-1).folder, '/private/');
+  assert.deepEqual([...files.keys()], ['private/keep.txt']);
+});
+
+test('files uploaded or replaced after counting are kept', async () => {
+  const { files, times, send, deleteFolder } = setup(...many(1500));
+  const { before } = await (await send('GET', `${API}private/big/?folder`)).json();
+  for (const key of ['private/big/0/new.txt', 'private/big/0/0.txt']) {
+    files.set(key, 'new');
+    times.set(key, before + 1);
+  }
+  const first = await (await send('DELETE', `${API}private/big/?folder&before=${before}`)).json();
+  const second = await (await send('DELETE', `${API}private/big/?folder&before=${before}&after=${encodeURIComponent(first.after)}`)).json();
+  assert.equal(first.deleted + second.deleted, 1499);
+  assert.equal(first.kept + second.kept, 2);
+  assert.equal(second.folder, '/private/big/');
+  assert.deepEqual([...files.keys()].sort(), ['private/big/0/0.txt', 'private/big/0/new.txt']);
+  assert.equal((await deleteFolder('private/big/')).total, 2);
+  assert.equal(files.size, 0);
+});
+
+test('after a failed batch the rest is counted right, and trying again finishes', async () => {
+  const { files, calls, send, deleteFolder } = setup(...many(2500));
+  calls.failDelete = 2;
+  const { before, batches } = await deleteFolder('private/big/');
+  assert.deepEqual(batches.map((b) => b.status), [200, 502]);
+  assert.equal((await (await send('GET', `${API}private/big/?folder&before=${before}`)).json()).files, 1500);
+  assert.equal(files.size, 1500);
+  assert.equal((await deleteFolder('private/big/')).total, 1500);
+  assert.equal(files.size, 0);
+});
+
+test('folders have a delete button, but the top level and visitors don’t', async () => {
+  const { send } = setup('private/a/b/c.json', 'public/d/e.txt');
+  const buttons = async (path) => [...(await (await send('GET', path)).text()).matchAll(/data-delete-folder="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(await buttons('/private/'), ['private/a/']);
+  assert.deepEqual(await buttons('/private/a/'), ['private/a/', 'private/a/b/']);
+  assert.deepEqual(await buttons('/private/@public/'), ['public/d/']);
+  assert.deepEqual(await buttons('/content/'), []);
 });
 
 // The page script, with just enough of a page for the upload form

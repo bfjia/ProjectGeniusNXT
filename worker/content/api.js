@@ -4,6 +4,9 @@
  * All under /private/@api/files/<section>/<path>:
  *   PUT                          upload (If-None-Match: * refuses to replace)
  *   DELETE                       delete one file, returns { folder } to show next
+ *   GET ?folder                  count the files in <path>/, returns { files, before }
+ *   DELETE ?folder&before=…      delete a batch of them, returns { deleted, kept, after, folder };
+ *                                repeat with &after=… until after is null
  *   POST ?move=<section>/<path>  move or rename; never replaces
  *   POST ?parts                  start a large upload, returns { id }
  *   PUT ?id=…&part=1             upload one part
@@ -13,7 +16,7 @@
 
 import { encodePath } from './pages.js';
 import {
-  MAX_REQUEST, SECTIONS, StoreError, cancelParts, deleteFile, exists, finishParts, moveFile, nearestFolder, pathProblem, startParts, writeFile, writePart,
+  MAX_REQUEST, SECTIONS, StoreError, cancelParts, countFolder, deleteFile, deleteFolderBatch, exists, finishParts, moveFile, nearestFolder, pathProblem, startParts, writeFile, writePart,
 } from './store.js';
 
 const json = (data, status = 200) =>
@@ -37,6 +40,23 @@ function checkName({ path }) {
 const address = ({ section, path }) =>
   (section === 'public' ? '/content/' : '/private/') + path.split('/').map(encodeURIComponent).join('/');
 
+/** "a/b/" as "a/b". The section itself isn't a folder, so it can't be deleted. */
+function folderPath({ path }) {
+  if (!path.endsWith('/')) throw new StoreError(400, 'That isn’t a folder.');
+  const folder = path.slice(0, -1);
+  checkName({ path: folder });
+  return folder;
+}
+
+const cutoff = (value) => {
+  if (!/^\d{1,15}$/.test(value || '')) throw new StoreError(400, 'Count the files in the folder first.');
+  return Number(value);
+};
+
+/** Where the signed-in browser shows the nearest folder above `path` that still has files */
+const folderAddress = async (env, section, path) =>
+  (section === 'public' ? '/private/@public/' : '/private/') + encodePath(await nearestFolder(env, section, path));
+
 /** R2 needs to know the size up front. This also keeps the body streaming, so memory use stays low. */
 function checkBody(request) {
   const header = request.headers.get('Content-Length');
@@ -58,6 +78,18 @@ export async function handleApi(request, env, url, target) {
     const { section, path } = file;
     const keep = request.headers.get('If-None-Match') === '*';
 
+    if (q.has('folder')) {
+      const dir = folderPath(file);
+      if (request.method === 'GET') {
+        return json(await countFolder(env, section, dir, q.has('before') ? cutoff(q.get('before')) : undefined));
+      }
+      if (request.method === 'DELETE') {
+        const batch = await deleteFolderBatch(env, section, dir, cutoff(q.get('before')), q.get('after'));
+        // The folder itself is still there if it has newer files
+        return json({ ...batch, folder: batch.after === null ? await folderAddress(env, section, `${dir}/file`) : null });
+      }
+      return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, DELETE' } });
+    }
     if (request.method === 'PUT' && id) {
       const part = Number(q.get('part'));
       if (!Number.isInteger(part) || part < 1 || part > 10000) throw new StoreError(400, 'Unknown part number.');
@@ -79,8 +111,7 @@ export async function handleApi(request, env, url, target) {
       // R2 has no real folders or links: only a file with exactly this key can match
       if (!(await exists(env, section, path))) throw new StoreError(404, 'That file no longer exists.');
       await deleteFile(env, section, path);
-      const folder = await nearestFolder(env, section, path);
-      return json({ ok: true, folder: (section === 'public' ? '/private/@public/' : '/private/') + encodePath(folder) });
+      return json({ ok: true, folder: await folderAddress(env, section, path) });
     }
     if (request.method === 'POST' && q.has('move')) {
       const to = parseTarget(q.get('move'));

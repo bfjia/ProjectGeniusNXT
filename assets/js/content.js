@@ -110,6 +110,90 @@
 		}
 	});
 
+	// Deleting a folder. The server deletes in batches, one request after another.
+	const dialog = document.getElementById('cb-dialog');
+	if (dialog) {
+		const title = document.getElementById('cb-dialog-title');
+		const text = document.getElementById('cb-dialog-text');
+		const cancel = document.getElementById('cb-dialog-cancel');
+		const go = document.getElementById('cb-dialog-delete');
+		const count = (n) => `${n.toLocaleString('en')} file${n === 1 ? '' : 's'}`;
+		let job = null;
+		let busy = false;
+
+		const finish = (heading, message, folder) => {
+			title.textContent = heading;
+			text.textContent = message;
+			job = { folder };
+			go.hidden = true;
+			cancel.hidden = false;
+			cancel.textContent = 'Close';
+			cancel.focus();
+		};
+
+		const deleteFolder = async ({ key, files, before }) => {
+			let deleted = 0;
+			let kept = 0;
+			let after = null;
+			let folder;
+			title.textContent = 'Deleting the folder';
+			cancel.hidden = go.hidden = true;
+			try {
+				do {
+					text.textContent = `Deleted ${deleted.toLocaleString('en')} of ${count(files)}…`;
+					const at = after === null ? '' : '&after=' + encodeURIComponent(after);
+					const batch = await call('DELETE', api(key, `?folder&before=${before}${at}`));
+					deleted += batch.deleted;
+					kept += batch.kept;
+					({ after, folder } = batch);
+				} while (after !== null);
+			} catch (err) {
+				// A failed batch may still have deleted something, so ask what's left
+				const left = await call('GET', api(key, `?folder&before=${before}`)).catch(() => null);
+				const result = left
+					? `${count(files - left.files)} deleted, ${left.files.toLocaleString('en')} still there.`
+					: `At least ${count(deleted)} of ${files.toLocaleString('en')} deleted.`;
+				return finish('The folder wasn’t fully deleted', `${err.message} ${result} You can delete the folder again to finish.`, location.pathname);
+			}
+			if (!kept) {
+				busy = false;
+				return location.assign(folder);
+			}
+			finish('Folder deleted, except new files', `${count(deleted)} deleted. ${count(kept)} added or changed since you opened this message ${kept === 1 ? 'was' : 'were'} kept.`, folder);
+		};
+
+		document.addEventListener('click', async (e) => {
+			const button = e.target.closest('[data-delete-folder]');
+			if (!button || busy) return;
+			busy = true;
+			const key = button.dataset.deleteFolder;
+			try {
+				const { files, before } = await call('GET', api(key, '?folder'));
+				if (!files) throw new Error('That folder no longer exists. Reload the page.');
+				job = { key, files, before };
+				title.textContent = 'Delete this folder?';
+				text.textContent = `${key} and everything in it, ${count(files)} including subfolders, will be deleted. This can’t be undone.`;
+				cancel.textContent = 'Cancel';
+				go.textContent = `Delete ${count(files)}`;
+				cancel.hidden = go.hidden = false;
+				dialog.showModal();
+			} catch (err) {
+				alert('That didn’t work. ' + err.message);
+			}
+			busy = false;
+		});
+		go.addEventListener('click', async () => {
+			busy = true;
+			await deleteFolder(job);
+			busy = false;
+		});
+		cancel.addEventListener('click', () => dialog.close());
+		// Escape closes the message too, but not while files are being deleted
+		dialog.addEventListener('cancel', (e) => { if (busy) e.preventDefault(); });
+		dialog.addEventListener('close', () => { if (!busy && job.folder) location.assign(job.folder); });
+		window.addEventListener('beforeunload', (e) => { if (busy) e.preventDefault(); });
+	}
+
 	const form = document.getElementById('cb-upload');
 	if (form) {
 		const progress = document.getElementById('cb-progress');

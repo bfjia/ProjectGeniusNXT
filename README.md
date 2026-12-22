@@ -81,7 +81,7 @@ Files live in the R2 bucket `bfjia-content`, not in this repo.
 | Address | Bucket folder | Who can see it |
 |---|---|---|
 | `/content/` | `public/` | Everyone |
-| `/private/` | `private/` | Only people Cloudflare Access lets in. Uploading (up to 10 files at once, no folders), moving and deleting are here too. |
+| `/private/` | `private/` | Only people Cloudflare Access lets in. Uploading (up to 10 files at once, no folders), moving and deleting files, and deleting whole folders, are here too. |
 
 - Code: `worker/content/`. Markdown is converted by `worker/content/markdown.js`, with no packages.
 - `/private` stays closed until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are filled in in `wrangler.toml`. They come from an Access application for `bfjia.net/private`.
