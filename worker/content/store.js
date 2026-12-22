@@ -8,6 +8,8 @@ export const SECTIONS = ['public', 'private'];
 /** Largest single request Cloudflare accepts on the Free and Pro plans; bigger files go up in parts */
 export const MAX_REQUEST = 100 * 1000 * 1000;
 export const MAX_FILE = 2 * 1000 * 1000 * 1000;
+/** Most files the page uploads at once. Each file is its own request, so only the page can count them. */
+export const MAX_FILES = 10;
 
 /** How long visitors may see an old version of the public file list */
 const LIST_SECONDS = 60;
@@ -85,6 +87,16 @@ export async function exists(env, section, path) {
 export async function writeFile(env, section, path, body) {
   await bucket(env).put(`${section}/${path}`, body);
   await changed(section);
+}
+
+/** The deepest folder above `path` that still has files in it, as "a/b/", or "" for the top level. */
+export async function nearestFolder(env, section, path) {
+  const parts = path.split('/').slice(0, -1);
+  for (; parts.length; parts.pop()) {
+    const folder = `${parts.join('/')}/`;
+    if ((await bucket(env).list({ prefix: `${section}/${folder}`, limit: 1 })).objects.length) return folder;
+  }
+  return '';
 }
 
 export async function deleteFile(env, section, path) {

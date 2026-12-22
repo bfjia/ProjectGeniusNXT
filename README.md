@@ -71,6 +71,7 @@ dev/start.sh
 
 - Starts the Worker on **http://localhost:8788** with everything kept on this computer: other sites are blocked, R2 is simulated (in `dev/.wrangler`), and `/private` has a pretend sign-in. See `dev/worker.js`.
 - `npx wrangler dev` also works, on http://localhost:8787, but it lets requests to Reddit and Google Fonts through and keeps `/private` closed.
+- Tests: `node --test dev/content.test.mjs`. They need no server or packages.
 - Uses the same `.assetsignore`, so `profile.html`, `files/`, etc. are not served. To test the profile page and `files/project.tsv` locally, temporarily remove `profile.html` and `files/` from `.assetsignore`, or run a separate static server (e.g. `npx serve .`) and open `http://localhost:3000/profile.html` when working on that page.
 
 ### Shared files (`/content` and `/private`)
@@ -80,7 +81,7 @@ Files live in the R2 bucket `bfjia-content`, not in this repo.
 | Address | Bucket folder | Who can see it |
 |---|---|---|
 | `/content/` | `public/` | Everyone |
-| `/private/` | `private/` | Only people Cloudflare Access lets in. Uploading, moving and deleting are here too. |
+| `/private/` | `private/` | Only people Cloudflare Access lets in. Uploading (up to 10 files at once, no folders), moving and deleting are here too. |
 
 - Code: `worker/content/`. Markdown is converted by `worker/content/markdown.js`, with no packages.
 - `/private` stays closed until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are filled in in `wrangler.toml`. They come from an Access application for `bfjia.net/private`.

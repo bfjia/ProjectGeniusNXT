@@ -44,7 +44,11 @@
 			const list = el('ul', { className: 'cb-found' });
 			for (const f of found.slice(0, LIMIT)) {
 				const item = el('li', {}, el('a', { href: f.url, textContent: f.name }));
-				if (f.section) item.append(el('span', { className: 'cb-tag', textContent: f.section }));
+				if (f.section) {
+					const remove = el('button', { type: 'button', textContent: 'Delete' });
+					remove.dataset.delete = `${f.section}/${f.name}`;
+					item.append(el('span', { className: 'cb-tag', textContent: f.section }), el('span', { className: 'cb-buttons' }, remove));
+				}
 				list.append(item);
 			}
 			results.replaceChildren(el('p', { className: 'cb-empty', textContent: found.length ? count : 'No files match.' }), list);
@@ -52,6 +56,11 @@
 
 		box.addEventListener('focus', () => load().catch(() => {}), { once: true });
 		box.addEventListener('input', show);
+		// Deleting a search result reloads the page, so pick the search up again
+		if (history.state?.search) {
+			box.value = history.state.search;
+			history.replaceState(null, '');
+		}
 		if (box.value) show();
 	}
 
@@ -59,12 +68,24 @@
 	const api = (key, query) => '/private/@api/files/' + key.split('/').map(encodeURIComponent).join('/') + (query || '');
 
 	const call = async (method, url, body, headers) => {
-		const res = await fetch(url, { method, body, headers });
+		// Access answers with a redirect to its sign-in page once the session has ended
+		const res = await fetch(url, { method, body, headers, redirect: 'manual' }).catch(() => {
+			throw new Error('The connection failed. Check it and try again.');
+		});
 		const data = await res.json().catch(() => null);
-		// A sign-in page instead of JSON means the Access session ended
-		if (!data) throw new Error('Reload the page and sign in again.');
-		if (!res.ok) throw Object.assign(new Error(data.error), { status: res.status });
-		return data;
+		if (res.ok && data) return data;
+		throw Object.assign(new Error((data && data.error) || problem(res)), { status: res.status });
+	};
+
+	/** The worker always answers in JSON, so anything else came from Cloudflare in front of it. */
+	const problem = (res) => {
+		if (res.type === 'opaqueredirect' || res.status === 401) return 'Reload the page and sign in again.';
+		if (res.status === 429) {
+			const seconds = Number(res.headers.get('Retry-After'));
+			return `Too many requests in a short time. Wait ${seconds > 0 ? `${seconds} seconds` : 'a minute'}, then try again.`;
+		}
+		if (res.status === 403) return 'Cloudflare blocked the request (error 403). Reload the page and try again.';
+		return `The server had a problem (error ${res.status}). Please try again.`;
 	};
 
 	document.addEventListener('click', async (e) => {
@@ -74,7 +95,10 @@
 		try {
 			if (remove) {
 				if (!confirm(`Delete ${remove}? This can’t be undone.`)) return;
-				await call('DELETE', api(remove));
+				const { folder } = await call('DELETE', api(remove));
+				// The folder is gone too if that was its last file, so go to the nearest one that's left
+				if (button.closest('#cb-listing')) return location.assign(folder);
+				history.replaceState({ search: box.value }, '');
 			} else {
 				const to = prompt('Move or rename to. Start with public/ or private/ to choose who can see it.', move);
 				if (!to || to === move) return;
@@ -89,8 +113,10 @@
 	const form = document.getElementById('cb-upload');
 	if (form) {
 		const progress = document.getElementById('cb-progress');
-		const { section, folder, files: input, tree } = form.elements;
+		const problems = document.getElementById('cb-problem');
+		const { section, folder, files: input } = form.elements;
 		const max = Number(form.dataset.max);
+		const maxFiles = Number(form.dataset.maxFiles);
 		const PART = 50 * 1000 * 1000;
 		const AT_ONCE = 4;
 		const waiting = [];
@@ -147,13 +173,18 @@
 			}
 		};
 
-		/** @param {{ file: File, path: string }[]} items */
-		const add = (items) => {
+		/** Takes all of the files or none of them. */
+		const add = (files) => {
+			const busy = running + waiting.length;
+			problems.textContent = '';
+			if (busy + files.length > maxFiles) {
+				problems.textContent = `Nothing was uploaded: you chose ${files.length} file${files.length === 1 ? '' : 's'}${
+					busy ? ` while ${busy} ${busy === 1 ? 'is' : 'are'} still uploading` : ''}, and the limit is ${maxFiles} at once.`;
+				return;
+			}
 			const dir = folder.value.trim().replace(/^\/+|\/+$/g, '');
-			for (const { file, path } of items) {
-				// Skips .DS_Store, .git and similar
-				if (path.split('/').some((p) => p.startsWith('.'))) continue;
-				const key = [section.value, dir, path].filter(Boolean).join('/');
+			for (const file of files) {
+				const key = [section.value, dir, file.name].filter(Boolean).join('/');
 				const status = el('span', { textContent: ' is waiting…' });
 				progress.append(el('li', {}, el('strong', { textContent: key }), status));
 				waiting.push({ key, file, status });
@@ -161,24 +192,10 @@
 			next();
 		};
 
-		const readEntry = async (entry, prefix) => {
-			if (entry.isFile) {
-				const file = await new Promise((ok, no) => entry.file(ok, no));
-				return [{ file, path: prefix + entry.name }];
-			}
-			const reader = entry.createReader();
-			const found = [];
-			// readEntries returns at most 100 at a time
-			for (let batch; (batch = await new Promise((ok, no) => reader.readEntries(ok, no))).length; ) found.push(...batch);
-			return (await Promise.all(found.map((e) => readEntry(e, prefix + entry.name + '/')))).flat();
-		};
-
-		for (const field of [input, tree]) {
-			field.addEventListener('change', () => {
-				add([...field.files].map((file) => ({ file, path: file.webkitRelativePath || file.name })));
-				field.value = '';
-			});
-		}
+		input.addEventListener('change', () => {
+			add([...input.files]);
+			input.value = '';
+		});
 		form.addEventListener('submit', (e) => e.preventDefault());
 		window.addEventListener('beforeunload', (e) => { if (running) e.preventDefault(); });
 		const drop = input.closest('.cb-drop');
@@ -186,11 +203,15 @@
 			drop.addEventListener(type, (e) => { e.preventDefault(); drop.classList.add('is-over'); });
 		}
 		drop.addEventListener('dragleave', () => drop.classList.remove('is-over'));
-		drop.addEventListener('drop', async (e) => {
+		drop.addEventListener('drop', (e) => {
 			e.preventDefault();
 			drop.classList.remove('is-over');
-			const entries = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry()).filter(Boolean);
-			add((await Promise.all(entries.map((entry) => readEntry(entry, '')))).flat());
+			const isFolder = (item) => item.kind === 'file' && item.webkitGetAsEntry()?.isDirectory;
+			if ([...e.dataTransfer.items].some(isFolder)) {
+				problems.textContent = 'Nothing was uploaded: folders can’t be uploaded. Choose the files inside instead.';
+				return;
+			}
+			add([...e.dataTransfer.files]);
 		});
 	}
 })();

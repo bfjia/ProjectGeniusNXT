@@ -93,14 +93,16 @@ async function publicRoute(request, env, ctx, url, notFound) {
 }
 
 async function privateRoute(request, env, ctx, url, notFound) {
+  const api = '/private/@api/files/';
+  const isApi = url.pathname.startsWith(api);
   const access = await checkAccess(request, env);
   if (!access.ok) {
     const text = access.status === 503 ? 'The private section isn’t set up yet.' : 'You need to sign in to see this.';
+    if (isApi) return json({ error: access.status === 503 ? text : 'Reload the page and sign in again.' }, access.status);
     return page(url, messagePage('Private', text), access.status);
   }
 
-  const api = '/private/@api/files/';
-  if (url.pathname.startsWith(api)) {
+  if (isApi) {
     return handleApi(request, env, url, decodePath(url, api));
   }
   if (!readOnly(request)) return notAllowed('GET, HEAD');

@@ -1,7 +1,7 @@
 /** HTML for the content browser, Markdown pages and messages. */
 
 import { escapeHtml } from './markdown.js';
-import { MAX_FILE } from './store.js';
+import { MAX_FILE, MAX_FILES } from './store.js';
 import { formatSize } from './types.js';
 
 export const encodePath = (path) => path.split('/').map(encodeURIComponent).join('/');
@@ -98,15 +98,15 @@ ${readme ? `<article class="md">${readme}</article>` : ''}
 
 function uploadForm(view, dir) {
   const option = (value, label) => `<option value="${value}"${view.section === value ? ' selected' : ''}>${label}</option>`;
-  return `<form id="cb-upload" class="cb-upload" data-max="${MAX_FILE}">
+  return `<form id="cb-upload" class="cb-upload" data-max="${MAX_FILE}" data-max-files="${MAX_FILES}">
 <h2>Upload files</h2>
 <div class="cb-fields">
 <label>Section<select name="section">${option('private', 'Private: only you')}${option('public', 'Public: everyone')}</select></label>
 <label>Folder<input name="folder" value="${escapeHtml(dir.replace(/\/$/, ''))}" placeholder="Top level" autocomplete="off"></label>
 </div>
-<label class="cb-drop">Choose files, or drop files and folders here<input name="files" type="file" multiple></label>
-<label class="cb-drop">Choose a whole folder<input name="tree" type="file" webkitdirectory></label>
-<p class="cb-hint">Up to ${MAX_FILE / 1e9} GB each. Replacing or deleting a file can’t be undone.</p>
+<label class="cb-drop">Choose files, or drop them here<input name="files" type="file" multiple></label>
+<p id="cb-problem" class="cb-problem" role="alert"></p>
+<p class="cb-hint">Up to ${MAX_FILES} files at once, ${MAX_FILE / 1e9} GB each. Replacing or deleting a file can’t be undone.</p>
 <ul id="cb-progress" aria-live="polite"></ul>
 </form>`;
 }

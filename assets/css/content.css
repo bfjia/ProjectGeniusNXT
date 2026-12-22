@@ -114,6 +114,8 @@ h1, h2, h3, h4, h5, h6 { font-family: var(--sans); font-weight: 900; line-height
 .cb-drop.is-over { border-color: var(--link); background: #e9f7fc; }
 .cb-drop input { display: block; margin-top: 0.75rem; max-width: 100%; font: inherit; font-size: 0.9rem; }
 .cb-hint { margin: 0.75rem 0 0; color: var(--muted); font-size: 0.9rem; }
+.cb-problem { margin: 0.75rem 0 0; color: #b3261e; font-weight: 700; }
+.cb-problem:empty { display: none; }
 #cb-progress { margin: 1rem 0 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 
 /* Markdown */

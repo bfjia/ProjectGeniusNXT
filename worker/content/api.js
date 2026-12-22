@@ -3,7 +3,7 @@
  *
  * All under /private/@api/files/<section>/<path>:
  *   PUT                          upload (If-None-Match: * refuses to replace)
- *   DELETE                       delete
+ *   DELETE                       delete one file, returns { folder } to show next
  *   POST ?move=<section>/<path>  move or rename; never replaces
  *   POST ?parts                  start a large upload, returns { id }
  *   PUT ?id=…&part=1             upload one part
@@ -11,8 +11,9 @@
  *   DELETE ?id=…                 give up on a large upload
  */
 
+import { encodePath } from './pages.js';
 import {
-  MAX_REQUEST, SECTIONS, StoreError, cancelParts, deleteFile, exists, finishParts, moveFile, pathProblem, startParts, writeFile, writePart,
+  MAX_REQUEST, SECTIONS, StoreError, cancelParts, deleteFile, exists, finishParts, moveFile, nearestFolder, pathProblem, startParts, writeFile, writePart,
 } from './store.js';
 
 const json = (data, status = 200) =>
@@ -71,9 +72,15 @@ export async function handleApi(request, env, url, target) {
       return json({ url: address(file), created: !old }, old ? 200 : 201);
     }
     if (request.method === 'DELETE') {
-      if (id) await cancelParts(env, section, path, id);
-      else await deleteFile(env, section, path);
-      return json({ ok: true });
+      if (id) {
+        await cancelParts(env, section, path, id);
+        return json({ ok: true });
+      }
+      // R2 has no real folders or links: only a file with exactly this key can match
+      if (!(await exists(env, section, path))) throw new StoreError(404, 'That file no longer exists.');
+      await deleteFile(env, section, path);
+      const folder = await nearestFolder(env, section, path);
+      return json({ ok: true, folder: (section === 'public' ? '/private/@public/' : '/private/') + encodePath(folder) });
     }
     if (request.method === 'POST' && q.has('move')) {
       const to = parseTarget(q.get('move'));
