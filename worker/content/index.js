@@ -4,7 +4,7 @@
  *   /content/…            public/ in the bucket, for everyone
  *   /private/…            private/ in the bucket, behind Cloudflare Access
  *   /private/@public/…    public/ again, but always current, for the signed-in browser
- *   /private/@api/files/… uploads and other changes, see api.js
+ *   /private/@api/…       uploads and other changes, see api.js
  *   /docs/…               moved to /content/docs/
  */
 
@@ -94,7 +94,7 @@ async function publicRoute(request, env, ctx, url, notFound) {
 
 async function privateRoute(request, env, ctx, url, notFound) {
   const api = '/private/@api/files/';
-  const isApi = url.pathname.startsWith(api);
+  const isApi = url.pathname.startsWith('/private/@api/');
   const access = await checkAccess(request, env);
   if (!access.ok) {
     const text = access.status === 503 ? 'The private section isn’t set up yet.' : 'You need to sign in to see this.';
@@ -103,7 +103,7 @@ async function privateRoute(request, env, ctx, url, notFound) {
   }
 
   if (isApi) {
-    return handleApi(request, env, url, decodePath(url, api));
+    return handleApi(request, env, url, url.pathname.startsWith(api) ? decodePath(url, api) : null);
   }
   if (!readOnly(request)) return notAllowed('GET, HEAD');
 

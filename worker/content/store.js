@@ -160,12 +160,134 @@ export async function deleteFolderBatch(env, section, path, before, after) {
   return { deleted, kept: count(page.objects.map((o) => o.key)) - deleted, after: page.truncated && last ? last.key.slice(prefix.length) : null };
 }
 
+/**
+ * Copies one object with its metadata, never replacing anything. Only 'copied' means the original can go:
+ * 'taken' is a name already in use, 'gone' a missing original, and 'changed' one that was replaced meanwhile.
+ */
+async function copy(env, from, to) {
+  const source = await bucket(env).get(from);
+  if (!source) return 'gone';
+  const { size, etag, httpMetadata, customMetadata, checksums } = source;
+  const made = await bucket(env).put(to, size ? source.body : new Uint8Array(0), {
+    onlyIf: { etagDoesNotMatch: '*' },
+    httpMetadata,
+    customMetadata,
+    // R2 refuses the copy if its contents don't match. Files uploaded in parts have no MD5.
+    ...(checksums?.md5 && { md5: checksums.md5 }),
+  });
+  if (!made) return 'taken';
+  if (made.size !== size) throw new StoreError(502, 'A copy came out incomplete, so the original was kept.');
+  const now = await bucket(env).head(from);
+  return now && now.etag !== etag ? 'changed' : 'copied';
+}
+
 export async function moveFile(env, from, to) {
-  const source = await readFile(env, from.section, from.path);
-  if (!source) throw new StoreError(404, 'That file no longer exists.');
-  // The original is only removed once the copy is safely stored
-  await writeFile(env, to.section, to.path, source.body);
+  const result = await copy(env, `${from.section}/${from.path}`, `${to.section}/${to.path}`);
+  if (result === 'gone') throw new StoreError(404, 'That file no longer exists.');
+  if (result === 'taken') throw new StoreError(412, `“${to.path}” already exists in ${to.section}.`);
+  await changed(to.section);
+  if (result === 'changed') throw new StoreError(409, 'That file was replaced while it was moving, so both versions were kept.');
   await deleteFile(env, from.section, from.path);
+}
+
+/** Every key in both sections, with what's needed to compare files */
+async function listEverything(env) {
+  const all = new Map();
+  for (const section of SECTIONS) {
+    let cursor;
+    do {
+      const page = await bucket(env).list({ prefix: `${section}/`, cursor });
+      for (const { key, size, etag, uploaded } of page.objects) all.set(key, { size, etag, uploaded: uploaded.getTime() });
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+  }
+  return all;
+}
+
+/** All folders in both sections, as "private/a/", including the sections themselves */
+export async function listFolders(env) {
+  const folders = new Set(SECTIONS.map((s) => `${s}/`));
+  for (const key of (await listEverything(env)).keys()) {
+    for (let end = key.lastIndexOf('/'); end > 0; end = key.lastIndexOf('/', end - 1)) {
+      const folder = key.slice(0, end + 1);
+      if (folders.has(folder)) break;
+      folders.add(folder);
+    }
+  }
+  return [...folders].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
+}
+
+/**
+ * Works out a move from what's in the bucket right now. `items` are keys, with a "/" at the end for
+ * folders; `to` is a folder. Moved files drop out by themselves, so repeating a move carries on with it.
+ */
+export async function planMove(env, items, to, before = Infinity) {
+  const all = await listEverything(env);
+  const folders = [...new Set(items.filter(isMarker))];
+  // A selected folder already covers anything selected inside it
+  const top = [...new Set(items)].filter((item) => !folders.some((f) => f !== item && item.startsWith(f)));
+
+  const pairs = [];
+  const merges = [];
+  let missing = 0;
+  let newer = 0;
+  for (const item of top) {
+    const parent = item.slice(0, item.lastIndexOf('/', item.length - 2) + 1);
+    const sources = isMarker(item) ? [...all.keys()].filter((k) => k.startsWith(item)) : all.has(item) ? [item] : [];
+    if (!sources.length) missing++;
+    if (parent === to) continue;
+    if (sources.length && isMarker(item)) {
+      const target = to + item.slice(parent.length);
+      if ([...all.keys()].some((k) => k.startsWith(target))) merges.push(target);
+    }
+    for (const from of sources) {
+      if (all.get(from).uploaded > before) newer += isMarker(from) ? 0 : 1;
+      else pairs.push({ from, to: to + from.slice(parent.length), ...all.get(from) });
+    }
+  }
+
+  const uses = new Map();
+  for (const p of pairs) uses.set(p.to, (uses.get(p.to) || 0) + 1);
+  const moves = [];
+  const conflicts = [];
+  for (const p of pairs) {
+    const there = all.get(p.to);
+    // An identical file is there already, for example from a move that stopped before deleting the original
+    p.done = Boolean(there) && there.etag === p.etag && there.size === p.size;
+    if (isMarker(p.from) || (uses.get(p.to) === 1 && (!there || p.done))) moves.push(p);
+    else conflicts.push(p.from);
+  }
+  return { moves, conflicts, merges, missing, newer };
+}
+
+/** Per request: R2 allows a limited number of calls, and each file takes three plus one delete for all */
+const MOVE_FILES = 25;
+const MOVE_BYTES = 200 * 1000 * 1000;
+
+/** Moves the first files of a plan. Originals are deleted last, and only those whose copy is safely stored. */
+export async function moveBatch(env, moves) {
+  const batch = [];
+  let bytes = 0;
+  for (const m of moves) {
+    if (batch.length === MOVE_FILES || (batch.length && bytes + m.size > MOVE_BYTES)) break;
+    batch.push(m);
+    if (!m.done) bytes += m.size;
+  }
+
+  const finished = [];
+  let failure = null;
+  for (let i = 0; i < batch.length && !failure; i += 5) {
+    const group = batch.slice(i, i + 5);
+    const results = await Promise.allSettled(group.map((m) => (m.done ? 'copied' : copy(env, m.from, m.to))));
+    results.forEach((r, n) => {
+      if (r.status === 'rejected') failure = r.reason;
+      else if (r.value === 'copied') finished.push(group[n].from);
+    });
+  }
+  if (finished.length) await bucket(env).delete(finished);
+  await changed('public');
+  if (failure) throw failure;
+  return finished.filter((key) => !isMarker(key)).length;
 }
 
 export async function startParts(env, section, path) {

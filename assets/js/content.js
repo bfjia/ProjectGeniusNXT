@@ -29,6 +29,7 @@
 			const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
 			listing.hidden = words.length > 0;
 			results.hidden = !words.length;
+			document.dispatchEvent(new Event('cb-list'));
 			if (!words.length) return;
 			const typed = box.value;
 			let files;
@@ -47,11 +48,15 @@
 				if (f.section) {
 					const remove = el('button', { type: 'button', textContent: 'Delete' });
 					remove.dataset.delete = `${f.section}/${f.name}`;
+					const pick = el('input', { type: 'checkbox', ariaLabel: `Select ${f.name}` });
+					pick.dataset.pick = `${f.section}/${f.name}`;
+					item.prepend(pick);
 					item.append(el('span', { className: 'cb-tag', textContent: f.section }), el('span', { className: 'cb-buttons' }, remove));
 				}
 				list.append(item);
 			}
 			results.replaceChildren(el('p', { className: 'cb-empty', textContent: found.length ? count : 'No files match.' }), list);
+			document.dispatchEvent(new Event('cb-list'));
 		};
 
 		box.addEventListener('focus', () => load().catch(() => {}), { once: true });
@@ -117,6 +122,7 @@
 		const text = document.getElementById('cb-dialog-text');
 		const no = document.getElementById('cb-dialog-no');
 		const yes = document.getElementById('cb-dialog-yes');
+		const fields = document.getElementById('cb-dialog-fields');
 		const number = (n) => n.toLocaleString('en');
 		const count = (n) => `${number(n)} file${n === 1 ? '' : 's'}`;
 		let running = false;
@@ -132,6 +138,7 @@
 			yes.classList.toggle('cb-danger', Boolean(danger));
 			no.hidden = !noLabel;
 			no.textContent = noLabel || '';
+			fields.hidden = true;
 			if (!dialog.open) dialog.showModal();
 		};
 		/** Resolves to true for the yes button, and false for Cancel or Escape. */
@@ -205,6 +212,119 @@
 			await call('POST', api(parent, '?newfolder=' + encodeURIComponent(name.trim())));
 			location.reload();
 		};
+
+		// Selecting and moving several items. Only what's on screen can be selected.
+		const bar = document.getElementById('cb-bar');
+		const all = document.getElementById('cb-all');
+		const status = document.getElementById('cb-count');
+		const picked = document.getElementById('cb-picked');
+		const toList = document.getElementById('cb-to');
+		const toNew = document.getElementById('cb-to-new');
+		const shown = () => [...document.querySelectorAll('[data-pick]')].filter((box) => !box.closest('[hidden]'));
+		const items = (n) => `${number(n)} item${n === 1 ? '' : 's'}`;
+
+		const update = (note) => {
+			const boxes = shown();
+			const n = boxes.filter((box) => box.checked).length;
+			bar.hidden = !boxes.length && !note;
+			all.checked = n > 0 && n === boxes.length;
+			all.indeterminate = n > 0 && n < boxes.length;
+			picked.hidden = !n;
+			status.textContent = n ? `${number(n)} selected` : note || '';
+		};
+		const clear = (note) => {
+			let had = false;
+			for (const box of document.querySelectorAll('[data-pick]:checked')) {
+				box.checked = false;
+				had = true;
+			}
+			update(had ? note : status.textContent === note ? note : '');
+		};
+		all.addEventListener('change', () => {
+			for (const box of shown()) box.checked = all.checked;
+			update();
+		});
+		document.addEventListener('change', (e) => { if (e.target.matches('[data-pick]')) update(); });
+		document.getElementById('cb-clear').addEventListener('click', () => {
+			clear();
+			all.focus();
+		});
+		document.addEventListener('cb-list', () => clear('Selection cleared, because the list changed.'));
+		toNew.addEventListener('keydown', (e) => { if (e.key === 'Enter') yes.click(); });
+		update();
+
+		/** Reloads, or goes up to the nearest folder that's left when this one was moved away. */
+		const refresh = async () => {
+			busy = false;
+			const root = location.pathname.startsWith('/private/@public/') ? '/private/@public/' : '/private/';
+			let at = location.pathname;
+			while (at !== root && (await fetch(at, { method: 'HEAD' })).status === 404) at = at.replace(/[^/]+\/$/, '');
+			location.assign(at);
+		};
+
+		const askWhere = async (chosen) => {
+			const folders = (await call('GET', '/private/@api/folders')).filter((f) => !chosen.some((item) => item.endsWith('/') && f.startsWith(item)));
+			toList.replaceChildren(...['private', 'public'].map((section) => {
+				const group = el('optgroup', { label: section === 'public' ? 'Public: everyone' : 'Private: only you' });
+				for (const f of folders) {
+					if (f.startsWith(section + '/')) group.append(el('option', { value: f, textContent: f === section + '/' ? `${section} (top level)` : f.slice(0, -1) }));
+				}
+				return group;
+			}));
+			toList.value = bar.dataset.here;
+			toNew.value = '';
+			const reply = ask(`Move ${items(chosen.length)}`, 'Folders move with everything in them.', 'Continue');
+			fields.hidden = false;
+			toList.focus();
+			if (!(await reply)) return null;
+			const name = toNew.value.trim();
+			if (name.includes('/')) throw new Error('A folder name can’t contain “/”.');
+			return { parent: toList.value, name, to: toList.value + (name && name + '/') };
+		};
+
+		const moveItems = async () => {
+			const chosen = shown().filter((box) => box.checked).map((box) => box.dataset.pick);
+			const where = await askWhere(chosen);
+			if (!where) return;
+			const { parent, name, to } = where;
+			const move = (more) => call('POST', '/private/@api/move', JSON.stringify({ items: chosen, to, ...more }), { 'Content-Type': 'application/json' });
+			const { files, folders, publishes, conflicts, examples, merges, missing, before } = await move({ check: true });
+
+			const names = `${examples.join(', ')}${conflicts > examples.length ? ' and others' : ''}`;
+			const notes = [];
+			if (conflicts) notes.push(`${count(conflicts)} won’t move, because the name is taken there or chosen twice: ${names}.`);
+			if (merges.length) notes.push(`${merges.join(', ')} already exists, so the files will be added to it.`);
+			if (missing) notes.push(`${items(missing)} no longer ${missing === 1 ? 'exists' : 'exist'}.`);
+			if (!files && !folders) throw new Error(notes.join(' ') || 'Everything you selected is already in that folder.');
+			if (publishes) {
+				const text = `Anyone will be able to see ${publishes === 1 ? 'it' : 'them'}. This moves ${count(files)}, including those inside folders, to ${to}. ${notes.join(' ')}`;
+				if (!(await ask(`Make ${count(publishes)} public?`, text, `Make ${count(publishes)} public`, true))) return;
+			} else if (notes.length && !(await ask(`Move ${count(files)} to ${to}?`, notes.join(' '), `Move ${count(files)}`))) return;
+
+			let moved = 0;
+			let last;
+			try {
+				progress('Moving', `Moved 0 of ${count(files)}…`);
+				// A folder with that name may exist already, which is fine
+				if (name) await call('POST', api(parent, '?newfolder=' + encodeURIComponent(name))).catch((err) => { if (err.status !== 409) throw err; });
+				do {
+					last = await move({ before, public: publishes > 0 });
+					moved += last.moved;
+					progress('Moving', `Moved ${number(moved)} of ${count(files)}…`);
+				} while (!last.done);
+			} catch (err) {
+				const left = await move({ check: true, before }).catch(() => null);
+				const result = left ? `${count(files - left.files)} moved, ${number(left.files)} not moved.` : `At least ${count(moved)} of ${number(files)} moved.`;
+				await tell('Not everything was moved', `${err.message} ${result} Nothing was lost. You can move the rest again.`);
+				return refresh();
+			}
+			const stayed = [];
+			if (last.conflicts) stayed.push(`${count(last.conflicts)} stayed, because the name is taken there or was chosen twice: ${last.examples.join(', ')}${last.conflicts > last.examples.length ? ' and others' : ''}.`);
+			if (last.newer) stayed.push(`${count(last.newer)} added or changed meanwhile stayed too.`);
+			if (stayed.length) await tell(`${count(moved)} moved`, stayed.join(' '));
+			await refresh();
+		};
+		document.getElementById('cb-move').addEventListener('click', () => run(moveItems));
 
 		document.addEventListener('click', (e) => {
 			const button = e.target.closest('[data-delete-folder], [data-new-folder]');

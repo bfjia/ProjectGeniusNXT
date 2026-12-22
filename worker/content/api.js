@@ -13,11 +13,17 @@
  *   PUT ?id=…&part=1             upload one part
  *   POST ?id=…                   finish, with the list of parts as JSON
  *   DELETE ?id=…                 give up on a large upload
+ *
+ * GET /private/@api/folders      all folders in both sections
+ * POST /private/@api/move        move several files and folders, with JSON { items, to }. With check: true it
+ *                                only reports what would happen, including `before`. Without, it moves a batch
+ *                                and needs that `before`; repeat until `done`. Never replaces. Making private
+ *                                files public also needs public: true.
  */
 
 import { encodePath } from './pages.js';
 import {
-  MAX_REQUEST, SECTIONS, StoreError, cancelParts, countFolder, deleteFile, deleteFolderBatch, folderExists, exists, finishParts, isMarker, makeFolder, moveFile, nearestFolder, pathProblem, startParts, writeFile, writePart,
+  MAX_REQUEST, SECTIONS, StoreError, cancelParts, countFolder, deleteFile, deleteFolderBatch, folderExists, exists, finishParts, isMarker, listFolders, makeFolder, moveBatch, moveFile, nearestFolder, pathProblem, planMove, startParts, writeFile, writePart,
 } from './store.js';
 
 const json = (data, status = 200) =>
@@ -72,12 +78,48 @@ function checkBody(request) {
   return size === 0 ? new Uint8Array(0) : request.body;
 }
 
+const MAX_ITEMS = 1000;
+
+async function moveMany(env, body) {
+  const { items, to, check, before, public: publish } = body || {};
+  if (!Array.isArray(items) || !items.length || ![...items, to].every((key) => typeof key === 'string')) {
+    throw new StoreError(400, 'Choose what to move, and where to.');
+  }
+  if (items.length > MAX_ITEMS) throw new StoreError(400, `Move at most ${MAX_ITEMS} items at once.`);
+  const destination = parseTarget(to);
+  if (destination.path !== '') folderPath(destination);
+  for (const item of items) {
+    const source = parseTarget(item);
+    if (isMarker(source.path)) folderPath(source);
+    else checkName(source);
+    if (isMarker(item) && to.startsWith(item)) throw new StoreError(400, `“${source.path}” can’t be moved into itself.`);
+  }
+  if (!check && !Number.isSafeInteger(before)) throw new StoreError(400, 'Check the move first.');
+
+  const { moves, conflicts, merges, missing, newer } = await planMove(env, items, to, Number.isSafeInteger(before) ? before : undefined);
+  const publishes = to.startsWith('public/') ? moves.filter((m) => m.from.startsWith('private/')) : [];
+  const files = (list) => list.filter((m) => !isMarker(m.from)).length;
+  const left = { conflicts: conflicts.length, examples: conflicts.slice(0, 5), newer };
+  if (check) {
+    return {
+      ...left, files: files(moves), folders: moves.length - files(moves), publishes: files(publishes), merges, missing,
+      before: moves.reduce((latest, m) => Math.max(latest, m.uploaded), 0),
+    };
+  }
+  if (publishes.length && publish !== true) throw new StoreError(400, 'Confirm that these files should become public.');
+  if (!moves.length) return { ...left, moved: 0, done: true };
+  return { ...left, moved: await moveBatch(env, moves), done: false };
+}
+
 export async function handleApi(request, env, url, target) {
   // Browsers send Origin with every change. Another site's page, or a sandboxed document, won't match.
   const origin = request.headers.get('Origin');
   if (origin !== null && origin !== url.origin) return json({ error: 'Changes only work from this site.' }, 403);
 
   try {
+    if (url.pathname === '/private/@api/folders' && request.method === 'GET') return json(await listFolders(env));
+    if (url.pathname === '/private/@api/move' && request.method === 'POST') return json(await moveMany(env, await request.json().catch(() => null)));
+    if (target === null) return json({ error: 'Unknown address.' }, 404);
     const file = parseTarget(target);
     const q = url.searchParams;
     const id = q.get('id');

@@ -16,12 +16,22 @@ const API = '/private/@api/files/';
 const MISSING_PAGE = 'missing page';
 
 function setup(...keys) {
-  const files = new Map(keys.map((k) => [k, 'x']));
+  // Contents are the key itself, so no two files look the same
+  const files = new Map(keys.map((k) => [k, k]));
   const times = new Map();
-  const calls = { delete: [], failDelete: 0 };
+  const meta = new Map();
+  const calls = { delete: [], failDelete: 0, failPut: () => false };
+  const info = (k) => ({ key: k, size: files.get(k).length, etag: `e:${files.get(k)}`, httpEtag: '"1"', uploaded: new Date(times.get(k) ?? 1000), ...meta.get(k) });
   const CONTENT = {
-    head: async (k) => (files.has(k) ? { key: k } : null),
-    put: async (k, body) => void files.set(k, await new Response(body).text()),
+    head: async (k) => (files.has(k) ? info(k) : null),
+    put: async (k, body, { onlyIf, httpMetadata, customMetadata } = {}) => {
+      if (calls.failPut(k)) throw new Error('storage failed');
+      const text = await new Response(body).text();
+      if (onlyIf?.etagDoesNotMatch === '*' && files.has(k)) return null;
+      files.set(k, text);
+      meta.set(k, { httpMetadata, customMetadata });
+      return info(k);
+    },
     delete: async (k) => {
       const list = [].concat(k);
       assert.ok(list.length <= 1000, 'R2 deletes at most 1000 files at a time');
@@ -29,10 +39,10 @@ function setup(...keys) {
       if (calls.delete.length === calls.failDelete) throw new Error('storage failed');
       list.forEach((one) => files.delete(one));
     },
-    get: async (k) => (files.has(k) ? { body: files.get(k), size: files.get(k).length, httpEtag: '"1"', etag: '1', text: async () => files.get(k) } : null),
+    get: async (k) => (files.has(k) ? { ...info(k), body: files.get(k), text: async () => files.get(k) } : null),
     list: async ({ prefix, limit = 1000, cursor = '', startAfter = '' }) => {
       const found = [...files.keys()].sort().filter((k) => k.startsWith(prefix) && k > cursor && k > startAfter);
-      const objects = found.slice(0, limit).map((key) => ({ key, size: 1, uploaded: new Date(times.get(key) ?? 1000) }));
+      const objects = found.slice(0, limit).map(info);
       const truncated = found.length > limit;
       return { objects, truncated, ...(truncated && { cursor: objects.at(-1).key }) };
     },
@@ -57,7 +67,19 @@ function setup(...keys) {
     } while (after !== null);
     return { total, before, batches };
   };
-  return { files, times, calls, env, send, deleteFolder };
+  const move = async (body, options) => {
+    const res = await send('POST', '/private/@api/move', { body: JSON.stringify(body), ...options });
+    return { status: res.status, ...(await res.json()) };
+  };
+  /** Checks, then moves batch by batch, as the page does */
+  const moveAll = async (items, to, more) => {
+    const check = await move({ items, to, check: true });
+    const batches = [];
+    do batches.push(await move({ items, to, before: check.before, ...more }));
+    while (batches.at(-1).done === false);
+    return { check, batches, moved: batches.reduce((n, b) => n + (b.moved || 0), 0) };
+  };
+  return { files, times, meta, calls, env, send, deleteFolder, move, moveAll };
 }
 
 test('deletes a nested file and says which folder is left', async () => {
@@ -282,6 +304,140 @@ test('deleting a folder takes its markers, and an empty one can be deleted', asy
   assert.equal(total, 0);
   assert.equal(batches[0].folder, '/private/');
   assert.deepEqual([...files.keys()], ['private/keep.txt']);
+});
+
+test('moves files and folders together, counting overlaps once', async () => {
+  const { files, meta, moveAll } = setup('private/a/x.txt', 'private/a/f/1.txt', 'private/a/f/g/2.txt', 'private/a/foo.txt', 'private/a/f/empty/', 'private/to/old.txt');
+  meta.set('private/a/x.txt', { httpMetadata: { contentType: 'text/special' }, customMetadata: { note: 'hi' } });
+  const { check, moved } = await moveAll(['private/a/x.txt', 'private/a/f/', 'private/a/f/1.txt', 'private/a/f/g/', 'private/a/x.txt'], 'private/to/');
+  assert.equal(check.files, 3);
+  assert.equal(moved, 3);
+  assert.deepEqual([...files.keys()].sort(), ['private/a/foo.txt', 'private/to/f/1.txt', 'private/to/f/empty/', 'private/to/f/g/2.txt', 'private/to/old.txt', 'private/to/x.txt']);
+  assert.equal(files.get('private/to/f/1.txt'), 'private/a/f/1.txt');
+  assert.deepEqual(meta.get('private/to/x.txt'), { httpMetadata: { contentType: 'text/special' }, customMetadata: { note: 'hi' } });
+});
+
+test('names that are taken or chosen twice stay where they are', async () => {
+  const { files, moveAll } = setup('private/a/x.txt', 'private/a/same.txt', 'private/b/same.txt', 'private/a/ok.txt', 'private/to/x.txt');
+  const { check, moved, batches } = await moveAll(['private/a/x.txt', 'private/a/same.txt', 'private/b/same.txt', 'private/a/ok.txt'], 'private/to/');
+  assert.equal(check.conflicts, 3);
+  assert.deepEqual(check.examples, ['private/a/x.txt', 'private/a/same.txt', 'private/b/same.txt']);
+  assert.equal(moved, 1);
+  assert.equal(batches.at(-1).conflicts, 3);
+  assert.equal(files.get('private/to/x.txt'), 'private/to/x.txt');
+  assert.ok(files.has('private/a/x.txt') && files.has('private/a/same.txt') && files.has('private/b/same.txt'));
+});
+
+test('a folder can’t move into itself, and bad paths are refused', async () => {
+  const { files, move } = setup('private/a/b/x.txt', 'other/y.txt');
+  const before = 9999999999999;
+  for (const [items, to] of [
+    [['private/a/'], 'private/a/'], [['private/a/'], 'private/a/b/'], [['private/'], 'public/'], [['private/a/b/x.txt'], 'private/a'],
+    [['private/../other/y.txt'], 'private/'], [['other/y.txt'], 'private/'], [['private/a/b/x.txt'], 'other/'], [['private/a/b/x.txt'], 'private/../other/'],
+    [['private/a/b/x.txt'], 'private//'], [['private/a/../'], 'private/c/'], [[], 'private/'], ['private/a/', 'private/'], [[1], 'private/'], [['private/a/b/x.txt'], undefined],
+    [Array(1001).fill('private/a/b/x.txt'), 'private/'],
+  ]) {
+    for (const check of [true, false]) assert.equal((await move({ items, to, check, before })).status, 400, JSON.stringify([items, to]).slice(0, 80));
+  }
+  assert.equal((await move({ items: ['private/a/b/x.txt'], to: 'private/' })).status, 400, 'needs a check first');
+  assert.deepEqual([...files.keys()], ['private/a/b/x.txt', 'other/y.txt']);
+});
+
+test('moving needs a sign-in and this site’s origin', async () => {
+  const { files, send, move } = setup('private/a/x.txt');
+  const body = { items: ['private/a/x.txt'], to: 'private/', before: 9999999999999 };
+  assert.equal((await send('POST', '/private/@api/move', { body: JSON.stringify(body), signedIn: false })).status, 401);
+  assert.equal((await send('GET', '/private/@api/folders', { signedIn: false })).status, 401);
+  assert.equal((await move(body, { headers: { Origin: 'https://evil.example' } })).status, 403);
+  assert.deepEqual([...files.keys()], ['private/a/x.txt']);
+});
+
+test('making private files public has to be confirmed', async () => {
+  const { files, move, moveAll } = setup('private/a/x.txt', 'private/a/b/y.txt', 'public/p.txt');
+  const items = ['private/a/', 'public/p.txt'];
+  const check = await move({ items, to: 'public/new/', check: true });
+  assert.equal(check.files, 3);
+  assert.equal(check.publishes, 2);
+  assert.equal((await move({ items, to: 'public/new/', before: check.before })).status, 400);
+  assert.equal(files.size, 3);
+  assert.ok(files.has('private/a/x.txt'));
+  assert.equal((await moveAll(items, 'public/new/', { public: true })).moved, 3);
+  assert.deepEqual([...files.keys()].sort(), ['public/new/a/b/y.txt', 'public/new/a/x.txt', 'public/new/p.txt']);
+  // Back to private needs no confirmation
+  assert.equal((await moveAll(['public/new/a/'], 'private/')).moved, 2);
+});
+
+test('a big move takes several requests', async () => {
+  const { files, moveAll } = setup(...many(60));
+  const { batches, moved } = await moveAll(['private/big/'], 'private/to/');
+  assert.deepEqual(batches.map((b) => b.moved), [25, 25, 10, 0]);
+  assert.equal(moved, 60);
+  assert.ok([...files].every(([key, text]) => key === text.replace('private/', 'private/to/')));
+});
+
+test('a failed copy keeps its original, and trying again finishes', async () => {
+  const { files, calls, move, moveAll } = setup(...many(40));
+  calls.failPut = (key) => key.endsWith('/12.txt');
+  const { check, batches } = await moveAll(['private/big/'], 'private/to/');
+  assert.equal(batches.at(-1).status, 502);
+  assert.ok(files.has('private/big/5/12.txt'));
+  assert.equal(new Set(files.values()).size, 40, 'every file is still somewhere');
+  const left = await move({ items: ['private/big/'], to: 'private/to/', check: true, before: check.before });
+  assert.equal(left.conflicts, 0);
+  assert.equal(left.files, [...files.keys()].filter((k) => k.startsWith('private/big/')).length);
+  calls.failPut = () => false;
+  await moveAll(['private/big/'], 'private/to/');
+  assert.equal([...files.keys()].filter((k) => k.startsWith('private/to/big/')).length, 40);
+  assert.equal(files.size, 40);
+});
+
+test('a move that stopped before deleting the originals can be finished', async () => {
+  const { files, calls, moveAll } = setup('private/a/x.txt', 'private/a/y.txt');
+  calls.failDelete = 1;
+  assert.equal((await moveAll(['private/a/'], 'private/to/')).batches[0].status, 502);
+  assert.equal(files.size, 4);
+  assert.equal((await moveAll(['private/a/'], 'private/to/')).moved, 2);
+  assert.deepEqual([...files.keys()].sort(), ['private/to/a/x.txt', 'private/to/a/y.txt']);
+});
+
+test('files added after the check are not moved', async () => {
+  const { files, times, move } = setup('private/a/x.txt');
+  const { before } = await move({ items: ['private/a/'], to: 'public/', check: true });
+  files.set('private/a/new.txt', 'new');
+  times.set('private/a/new.txt', before + 1);
+  assert.equal((await move({ items: ['private/a/'], to: 'public/', before, public: true })).moved, 1);
+  const last = await move({ items: ['private/a/'], to: 'public/', before, public: true });
+  assert.equal(last.done, true);
+  assert.equal(last.newer, 1);
+  assert.ok(files.has('private/a/new.txt'));
+});
+
+test('moving within the same folder does nothing, and missing items are reported', async () => {
+  const { files, move } = setup('private/a/x.txt');
+  const check = await move({ items: ['private/a/x.txt', 'private/gone.txt', 'private/gone/'], to: 'private/a/', check: true });
+  assert.equal(check.files, 0);
+  assert.equal(check.missing, 2);
+  assert.equal(files.size, 1);
+});
+
+test('an empty folder moves, and one with that name is joined', async () => {
+  const { files, send, moveAll } = setup('private/to/f/old.txt', 'private/f/new.txt');
+  await mkdir(send, 'private/', 'empty');
+  const { check } = await moveAll(['private/empty/', 'private/f/'], 'private/to/');
+  assert.deepEqual(check.merges, ['private/to/f/']);
+  assert.deepEqual([...files.keys()].sort(), ['private/to/empty/', 'private/to/f/new.txt', 'private/to/f/old.txt']);
+});
+
+test('the list of folders has nested and empty ones', async () => {
+  const { send } = setup('private/a/b/x.txt', 'public/c/y.txt');
+  await mkdir(send, 'private/', 'empty');
+  assert.deepEqual(await (await send('GET', '/private/@api/folders')).json(), ['private/', 'private/a/', 'private/a/b/', 'private/empty/', 'public/', 'public/c/']);
+});
+
+test('only the signed-in page has checkboxes', async () => {
+  const { send } = setup('private/a/x.txt', 'public/a/x.txt');
+  assert.match(await (await send('GET', '/private/')).text(), /data-pick="private\/a\/"/);
+  assert.doesNotMatch(await (await send('GET', '/content/')).text(), /checkbox|cb-bar|cb-dialog/);
 });
 
 // The page script, with just enough of a page for the upload form

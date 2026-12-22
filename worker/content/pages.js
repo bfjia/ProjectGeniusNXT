@@ -72,10 +72,11 @@ export function folderPage({ view, dir, files, readme }) {
   const rows = [];
   const blank = view.signedIn ? '<td></td>' : '';
   const deleteFolder = (path) => `<button type="button" data-delete-folder="${escapeHtml(`${view.section}/${path}`)}">Delete folder</button>`;
+  const pick = (path, name) => (view.signedIn ? `<input type="checkbox" data-pick="${escapeHtml(`${view.section}/${path}`)}" aria-label="Select ${escapeHtml(name)}" autocomplete="off">` : '');
   if (dir) rows.push(`<tr class="cb-up"><td><a href="../">Up one folder</a></td><td></td>${blank}</tr>`);
   for (const f of folders) {
     rows.push(
-      `<tr class="cb-folder"><td><a href="${encodeURIComponent(f.name)}/">${escapeHtml(f.name)}</a></td><td>${f.count ? `${f.count} file${f.count === 1 ? '' : 's'}` : 'Empty'}</td>${
+      `<tr class="cb-folder"><td>${pick(`${dir}${f.name}/`, `folder ${f.name}`)}<a href="${encodeURIComponent(f.name)}/">${escapeHtml(f.name)}</a></td><td>${f.count ? `${f.count} file${f.count === 1 ? '' : 's'}` : 'Empty'}</td>${
         view.signedIn ? `<td class="cb-buttons">${deleteFolder(`${dir}${f.name}/`)}</td>` : ''}</tr>`
     );
   }
@@ -85,7 +86,7 @@ export function folderPage({ view, dir, files, readme }) {
     const actions = view.signedIn
       ? `<td class="cb-buttons"><button type="button" data-move="${key}">Move</button><button type="button" data-delete="${key}">Delete</button></td>`
       : '';
-    rows.push(`<tr class="cb-file"><td><a href="./${encodeURIComponent(f.name)}">${escapeHtml(f.name)}</a></td><td>${formatSize(f.size)}</td>${actions}</tr>`);
+    rows.push(`<tr class="cb-file"><td>${pick(`${dir}${f.name}`, f.name)}<a href="./${encodeURIComponent(f.name)}">${escapeHtml(f.name)}</a></td><td>${formatSize(f.size)}</td>${actions}</tr>`);
   }
   const empty = !folders.length && !here.length ? '<p class="cb-empty">There’s nothing here yet.</p>' : '';
 
@@ -93,7 +94,7 @@ export function folderPage({ view, dir, files, readme }) {
   const body = `<h1 class="cb-title">${escapeHtml(name)}</h1>
 ${view.signedIn ? `<p class="cb-actions cb-buttons"><button type="button" data-new-folder="${escapeHtml(`${view.section}/${dir}`)}">New folder</button>${dir ? deleteFolder(dir) : ''}</p>` : ''}
 <div class="cb-search"><label for="cb-q">Search file names</label><input id="cb-q" type="search" autocomplete="off" data-index="${view.indexUrl}"></div>
-<div id="cb-results" hidden></div>
+${view.signedIn ? selectionBar(view, dir) : ''}<div id="cb-results" hidden></div>
 <div id="cb-listing">
 ${rows.length ? `<table class="cb-table"><thead><tr><th>Name</th><th>Size</th>${view.signedIn ? '<th>Change</th>' : ''}</tr></thead><tbody>\n${rows.join('\n')}\n</tbody></table>` : ''}${empty}
 ${view.signedIn ? uploadForm(view, dir) : ''}
@@ -102,10 +103,21 @@ ${readme ? `<article class="md">${readme}</article>` : ''}
   return layout({ title: `${name} · Justin Jia`, view, path: dir, body, wide: true });
 }
 
+const selectionBar = (view, dir) => `<div id="cb-bar" class="cb-bar cb-buttons" data-here="${escapeHtml(`${view.section}/${dir}`)}" hidden>
+<label><input type="checkbox" id="cb-all" autocomplete="off"> Select all</label>
+<span id="cb-count" role="status"></span>
+<span id="cb-picked" hidden><button type="button" id="cb-move">Move</button><button type="button" id="cb-clear">Clear</button></span>
+</div>
+`;
+
 const folderDialog = `
 <dialog id="cb-dialog" class="cb-dialog" aria-labelledby="cb-dialog-title" aria-describedby="cb-dialog-text">
 <h2 id="cb-dialog-title"></h2>
 <p id="cb-dialog-text" aria-live="polite"></p>
+<div id="cb-dialog-fields" class="cb-fields" hidden>
+<label>Move to<select id="cb-to"></select></label>
+<label>New folder inside it (optional)<input id="cb-to-new" autocomplete="off"></label>
+</div>
 <div class="cb-dialog-buttons"><button type="button" id="cb-dialog-no" autofocus>Cancel</button><button type="button" id="cb-dialog-yes"></button></div>
 </dialog>`;
 
