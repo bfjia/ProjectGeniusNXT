@@ -66,11 +66,27 @@ npx wrangler deploy
 From the project root:
 
 ```bash
-npx wrangler dev
+dev/start.sh
 ```
 
-- Starts the Worker and serves static assets on **http://localhost:8787** (same behavior as production: `/api/reddit` goes to the worker, everything else to assets).
+- Starts the Worker on **http://localhost:8788** with everything kept on this computer: other sites are blocked, R2 is simulated (in `dev/.wrangler`), and `/private` has a pretend sign-in. See `dev/worker.js`.
+- `npx wrangler dev` also works, on http://localhost:8787, but it lets requests to Reddit and Google Fonts through and keeps `/private` closed.
 - Uses the same `.assetsignore`, so `profile.html`, `files/`, etc. are not served. To test the profile page and `files/project.tsv` locally, temporarily remove `profile.html` and `files/` from `.assetsignore`, or run a separate static server (e.g. `npx serve .`) and open `http://localhost:3000/profile.html` when working on that page.
+
+### Shared files (`/content` and `/private`)
+
+Files live in the R2 bucket `bfjia-content`, not in this repo.
+
+| Address | Bucket folder | Who can see it |
+|---|---|---|
+| `/content/` | `public/` | Everyone |
+| `/private/` | `private/` | Only people Cloudflare Access lets in. Uploading, moving and deleting are here too. |
+
+- Code: `worker/content/`. Markdown is converted by `worker/content/markdown.js`, with no packages.
+- `/private` stays closed until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are filled in in `wrangler.toml`. They come from an Access application for `bfjia.net/private`.
+- The bucket has to exist before deploying. Leave its own public access (r2.dev or custom domain) off, or private files would be readable there.
+- HTML and SVG files run in a browser sandbox, apart from the rest of the site.
+- Scripts can upload with an Access service token: `curl -T file.pdf -H "CF-Access-Client-Id: …" -H "CF-Access-Client-Secret: …" https://bfjia.net/private/@api/files/public/file.pdf`
 
 ### Custom domain (e.g. bfjia.net)
 

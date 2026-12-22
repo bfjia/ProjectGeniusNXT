@@ -1,5 +1,8 @@
+import { handleContent } from './content/index.js';
+
 /**
  * Cloudflare Worker: serves static site (ASSETS) and proxies Reddit API at /api/reddit.
+ * Shared files in R2 (/content and /private) are served by ./content/index.js.
  *
  * Reddit often returns 403 on www.reddit.com .json from server/datacenter IPs.
  * Try old.reddit.com first (usually works), then www as fallback — see r/redditdev.
@@ -45,6 +48,10 @@ export default {
       return Response.redirect(target.href, 301);
     }
 
+    // /content (public) and /private (behind Cloudflare Access)
+    const content = await handleContent(request, env, ctx, () => notFoundPage(request, env));
+    if (content) return content;
+
     if (request.method === 'OPTIONS') {
       return new Response(null, { headers: corsHeaders });
     }
@@ -58,19 +65,25 @@ export default {
     if (env.ASSETS) {
       const res = await env.ASSETS.fetch(request);
       if (res.status !== 404) return res;
-      const notFoundUrl = new URL('/404.html', request.url);
-      const notFoundRes = await env.ASSETS.fetch(new Request(notFoundUrl, { method: 'GET' }));
-      if (notFoundRes.ok) {
-        return new Response(notFoundRes.body, {
-          status: 404,
-          statusText: 'Not Found',
-          headers: notFoundRes.headers,
-        });
-      }
     }
-    return new Response('Not Found', { status: 404 });
+    return notFoundPage(request, env);
   },
 };
+
+async function notFoundPage(request, env) {
+  if (env.ASSETS) {
+    const notFoundUrl = new URL('/404.html', request.url);
+    const notFoundRes = await env.ASSETS.fetch(new Request(notFoundUrl, { method: 'GET' }));
+    if (notFoundRes.ok) {
+      return new Response(notFoundRes.body, {
+        status: 404,
+        statusText: 'Not Found',
+        headers: notFoundRes.headers,
+      });
+    }
+  }
+  return new Response('Not Found', { status: 404 });
+}
 
 async function handleReddit(request, corsHeaders) {
   let lastStatus = 0;

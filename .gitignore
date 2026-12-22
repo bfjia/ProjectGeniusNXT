@@ -1,4 +1,12 @@
 node_modules/
 
-# separate content repo, cloned here (ProjectGeniusNXT_Content)
+# clone of ProjectGeniusNXT_Content (not used by the site)
 /content/
+
+# shared files now live in R2; docs/ stays on disk only until it has been uploaded there
+/docs/
+
+# local preview state and secrets
+.wrangler/
+.dev.vars*
+.env*

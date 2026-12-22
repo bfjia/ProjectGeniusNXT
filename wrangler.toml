@@ -17,4 +17,15 @@ directory = "."
 binding = "ASSETS"
 run_worker_first = true
 
+# Shared files: public/ is served at /content, private/ at /private (behind Cloudflare Access).
+# The bucket must exist before deploying. Keep its own public access turned off.
+[[r2_buckets]]
+binding = "CONTENT"
+bucket_name = "bfjia-content"
+
+[vars]
+# From the Access application. While these are empty, /private stays closed to everyone.
+ACCESS_TEAM_DOMAIN = "" # https://<team>.cloudflareaccess.com
+ACCESS_AUD = ""
+
 # Deploy with: npx wrangler deploy

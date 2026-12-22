@@ -1,0 +1,131 @@
+/** HTML for the content browser, Markdown pages and messages. */
+
+import { escapeHtml } from './markdown.js';
+import { MAX_FILE } from './store.js';
+import { formatSize } from './types.js';
+
+export const encodePath = (path) => path.split('/').map(encodeURIComponent).join('/');
+
+/** `view` describes where we are: { section, base, signedIn } */
+function layout({ title, view, path, body, wide }) {
+  const tab = (href, label, active) => `<a href="${href}"${active ? ' aria-current="page"' : ''}>${label}</a>`;
+  const tabs = view.signedIn
+    ? `<nav class="cb-tabs" aria-label="Section">${tab('/private/', 'Private', view.section === 'private')}${tab(
+        '/private/@public/', 'Public', view.section === 'public')}</nav>`
+    : '';
+
+  const parts = path ? path.replace(/\/$/, '').split('/') : [];
+  let href = view.base;
+  const crumbs = [`<a href="${view.base}">${view.section}</a>`];
+  parts.forEach((p, i) => {
+    const last = i === parts.length - 1;
+    href += encodeURIComponent(p) + (last ? '' : '/');
+    crumbs.push(last ? `<span aria-current="page">${escapeHtml(p)}</span>` : `<a href="${href}">${escapeHtml(p)}</a>`);
+  });
+  if (!view.signedIn) crumbs[0] = `<a href="${view.base}">content</a>`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<link rel="stylesheet" href="/assets/css/content.css">
+</head>
+<body>
+<header class="cb-header"><a class="cb-logo" href="/profile">Justin Jia</a>${tabs}</header>
+<main class="cb-main${wide ? ' cb-wide' : ''}">
+<nav class="cb-crumbs" aria-label="Location">${crumbs.join('<span aria-hidden="true">/</span>')}</nav>
+${body}
+</main>
+<script src="/assets/js/content.js" defer></script>
+</body>
+</html>`;
+}
+
+/** Direct children of a folder, folders first. Returns null when the folder doesn't exist. */
+export function children(files, dir) {
+  const folders = new Map();
+  const here = [];
+  for (const f of files) {
+    if (!f.path.startsWith(dir)) continue;
+    const rest = f.path.slice(dir.length);
+    const slash = rest.indexOf('/');
+    if (slash < 0) here.push({ name: rest, size: f.size });
+    else {
+      const name = rest.slice(0, slash);
+      const entry = folders.get(name) || { name, count: 0 };
+      entry.count++;
+      folders.set(name, entry);
+    }
+  }
+  if (dir && !here.length && !folders.size) return null;
+  const byName = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: true });
+  return { folders: [...folders.values()].sort(byName), files: here.sort(byName) };
+}
+
+export function folderPage({ view, dir, files, readme }) {
+  const { folders, files: here } = children(files, dir);
+  const rows = [];
+  const blank = view.signedIn ? '<td></td>' : '';
+  if (dir) rows.push(`<tr class="cb-up"><td><a href="../">Up one folder</a></td><td></td>${blank}</tr>`);
+  for (const f of folders) {
+    rows.push(
+      `<tr class="cb-folder"><td><a href="${encodeURIComponent(f.name)}/">${escapeHtml(f.name)}</a></td><td>${f.count} file${f.count === 1 ? '' : 's'}</td>${blank}</tr>`
+    );
+  }
+  for (const f of here) {
+    // "./" keeps a name with a colon from looking like a link scheme
+    const key = escapeHtml(`${view.section}/${dir}${f.name}`);
+    const actions = view.signedIn
+      ? `<td class="cb-buttons"><button type="button" data-move="${key}">Move</button><button type="button" data-delete="${key}">Delete</button></td>`
+      : '';
+    rows.push(`<tr class="cb-file"><td><a href="./${encodeURIComponent(f.name)}">${escapeHtml(f.name)}</a></td><td>${formatSize(f.size)}</td>${actions}</tr>`);
+  }
+  const empty = !folders.length && !here.length ? '<p class="cb-empty">There’s nothing here yet.</p>' : '';
+
+  const name = dir ? dir.replace(/\/$/, '').split('/').pop() : view.signedIn ? (view.section === 'public' ? 'Public files' : 'Private files') : 'Content';
+  const body = `<h1 class="cb-title">${escapeHtml(name)}</h1>
+<div class="cb-search"><label for="cb-q">Search file names</label><input id="cb-q" type="search" autocomplete="off" data-index="${view.indexUrl}"></div>
+<div id="cb-results" hidden></div>
+<div id="cb-listing">
+${rows.length ? `<table class="cb-table"><thead><tr><th>Name</th><th>Size</th>${view.signedIn ? '<th>Change</th>' : ''}</tr></thead><tbody>\n${rows.join('\n')}\n</tbody></table>` : ''}${empty}
+${view.signedIn ? uploadForm(view, dir) : ''}
+${readme ? `<article class="md">${readme}</article>` : ''}
+</div>`;
+  return layout({ title: `${name} · Justin Jia`, view, path: dir, body, wide: true });
+}
+
+function uploadForm(view, dir) {
+  const option = (value, label) => `<option value="${value}"${view.section === value ? ' selected' : ''}>${label}</option>`;
+  return `<form id="cb-upload" class="cb-upload" data-max="${MAX_FILE}">
+<h2>Upload files</h2>
+<div class="cb-fields">
+<label>Section<select name="section">${option('private', 'Private: only you')}${option('public', 'Public: everyone')}</select></label>
+<label>Folder<input name="folder" value="${escapeHtml(dir.replace(/\/$/, ''))}" placeholder="Top level" autocomplete="off"></label>
+</div>
+<label class="cb-drop">Choose files, or drop files and folders here<input name="files" type="file" multiple></label>
+<label class="cb-drop">Choose a whole folder<input name="tree" type="file" webkitdirectory></label>
+<p class="cb-hint">Up to ${MAX_FILE / 1e9} GB each. Replacing or deleting a file can’t be undone.</p>
+<ul id="cb-progress" aria-live="polite"></ul>
+</form>`;
+}
+
+export function markdownPage({ view, path, html, title }) {
+  const name = path.split('/').pop();
+  return layout({
+    title: `${title || name} · Justin Jia`,
+    view,
+    path,
+    body: `<p class="cb-actions"><a href="${view.base}${encodePath(path)}?raw">View source</a></p>\n<article class="md">${html}</article>`,
+  });
+}
+
+export function messagePage(title, text) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title><link rel="stylesheet" href="/assets/css/content.css"></head>
+<body><header class="cb-header"><a class="cb-logo" href="/profile">Justin Jia</a></header>
+<main class="cb-main"><h1 class="cb-title">${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p></main></body></html>`;
+}

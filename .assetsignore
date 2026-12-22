@@ -14,5 +14,10 @@ robots.txt
 *.psd
 .env*
 
-# separate content repo, cloned here (ProjectGeniusNXT_Content)
+# clone of ProjectGeniusNXT_Content (not used by the site)
 /content/
+/docs/
+dev/
+.wrangler/
+node_modules/
+.dev.vars*
