@@ -22,19 +22,19 @@
 		a.href = href;
 		a.target = '_blank';
 		a.rel = 'noopener';
-		if (title) a.title = title;
+		a.title = title;
 		return a;
 	}
 
-	// The licenses ask for the title, the author, and links to the photo's page and the license
+	// The title links to the photo's Commons page, which states the license. Older licenses (before
+	// 4.0) also ask for the license's own address, so that is in the text shown when pointing at it.
 	function credit(photo) {
 		const title = photo.title.length > 60 ? photo.title.slice(0, 57).trimEnd() + '…' : photo.title;
 		const small = document.createElement('small');
 		small.style.fontSize = '0.75em';
 		small.append(
-			link(title, photo.page, photo.title), ' by ', photo.author, ', ',
-			photo.licenseUrl ? link(photo.license, photo.licenseUrl) : photo.license,
-			', via Wikimedia Commons'
+			link(title, photo.page, `${photo.title}\n${photo.license} ${photo.licenseUrl}`.trim()),
+			' by ', photo.author
 		);
 		introText.append(
 			// The spaces matter on phones, where the line breaks are hidden

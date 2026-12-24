@@ -243,7 +243,7 @@ Good to know:
 
 - **It runs by itself.** Every 3 hours the website updates one subject, so all of them are renewed once a day. New featured pictures show up without any work from you.
 - Only wide (horizontal) photos are used, because they fill the screen better.
-- **Keep the credit line.** Each photo's license asks for the photographer's name and links to the photo and its license.
+- **Keep the credit line,** with the photo's title and the photographer's name. The title links to the photo's page on Wikimedia Commons, which shows its license. On a computer, pointing at the title also shows the license. The licenses ask for this.
 - The photos load from Wikimedia, so Wikimedia can see that a visitor opened the page, as Reddit could before.
 
 **No contact is given to Wikimedia.** Wikimedia asks automated visitors for a way to reach their owner, and the site's owner chose not to give one. The photos work without it, but Wikimedia may limit or block the updates without warning. If that happens, the site keeps showing the photos it already has. To give a contact later, put a web page or email address in `WIKIMEDIA_CONTACT` in the file `wrangler.toml`. Anyone who can see the code can see it there.
