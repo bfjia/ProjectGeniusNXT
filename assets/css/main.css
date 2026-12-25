@@ -4825,6 +4825,63 @@ input, select, textarea {
 
 		}
 
+/* Home page: text box and footer share one screen, so it opens without scrolling.
+   svh is the height left while a phone's address bar is showing; vh is the fallback. */
+
+	body.home-page #wrapper {
+		display: flex;
+		flex-direction: column;
+		min-height: 100vh;
+		min-height: 100svh;
+	}
+
+	body.home-page #intro {
+		flex: 1 0 auto;
+		min-height: 0;
+		padding-top: 2rem;
+		padding-bottom: 16vh;
+	}
+
+	body.home-page #copyright {
+		flex: none;
+		margin: 1.5rem auto;
+	}
+
+	/* Wide, short screens: small laptop windows and phones on their side */
+	@media screen and (max-height: 850px) and (orientation: landscape) {
+
+		body.home-page #intro {
+			justify-content: center;
+			padding-top: 1rem;
+		}
+
+			body.home-page #intro p {
+				margin: 0 0 0.5rem 0;
+				font-size: 1rem;
+			}
+
+				body.home-page #intro p br:first-child {
+					display: none;
+				}
+
+		body.home-page .intro-logo {
+			max-width: min(450px, 60vh);
+		}
+
+		body.home-page #copyright {
+			margin: 1rem auto;
+		}
+
+	}
+
+	@media screen and (max-height: 400px) and (orientation: landscape) {
+
+		body.home-page #intro {
+			padding-bottom: 8vh;
+		}
+
+	}
+
 /* Nav Panel */
 
 	#navPanelToggle {
