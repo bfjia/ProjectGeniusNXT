@@ -23,7 +23,7 @@ node --test dev/content.test.mjs dev/backgrounds.test.mjs  # about a second, no 
 
 - Run `wrangler deploy`, or change anything in Cloudflare, without the owner asking.
 - Put secrets, or the owner's personal details, in the repo or in requests to other sites. `WIKIMEDIA_CONTACT` stays empty.
-- Delete `docs/` or `content/`. Both are git-ignored, so git can't bring them back. See the open items in HANDOVER.md.
+- Delete `content/` without the owner's OK. See the open items in HANDOVER.md.
 - Solve the Cloudflare bot check on bfjia.net. Ask the owner to look at the live site.
 
 When you change how something works, update HANDOVER.md, README.md and GUIDE.md in the same commit.

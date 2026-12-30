@@ -72,7 +72,7 @@ cron, every 3 hours -> worker/index.js scheduled() -> Wikimedia Commons API -> R
 | `dev/` | Local preview and tests. Not served. |
 | `wrangler.toml`, `.assetsignore` | Live configuration, and what is kept off the site |
 
-On disk but git-ignored: `docs/` and `content/` (section 14), `.wrangler/` and `dev/.wrangler/` (local state), `node_modules/` (empty).
+On disk but git-ignored: `content/` (section 14), `.wrangler/` and `dev/.wrangler/` (local state), `node_modules/` (empty).
 
 ## 4. Routes
 
@@ -107,7 +107,7 @@ All of it is in `wrangler.toml`. There are no secrets in the Worker.
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | From the Access application. Not secret. If either is empty, `/private` answers 503. |
 | `WIKIMEDIA_CONTACT` | Empty on purpose (section 12) |
 
-**`.assetsignore` is a blocklist: any new file in the repo is public unless it is listed there.** Add new notes, tests and source folders to it. `CLAUDE.md`, `HANDOVER.md` and `GUIDE.md` are listed. `README.md` isn't, so it can be read at `/README.md`.
+**`.assetsignore` is a blocklist: any new file in the repo is public unless it is listed there.** Add new notes, tests and source folders to it. `CLAUDE.md`, `HANDOVER.md` and `GUIDE.md` are listed. `README.md` isn't, so it can be read at `/README.md`, which is fine with the owner.
 
 Folders in the bucket:
 
@@ -286,7 +286,6 @@ The owner made or accepted these. Don't undo them without asking. Some reasons a
 
 Waiting on the owner:
 
-- **`docs/`** (506 files, on disk only) was removed from git in `53a8ec1` and was to be uploaded to the public section through `/private/`. Whether that happened is **(unverified)**. Until it has, old `/docs/` links lead to a 404. Don't delete the folder before the owner confirms. Older versions of the files are in git history.
 - **`content/`** is a clone of the empty repo `ProjectGeniusNXT_Content`, left from the GitHub storage plan. It has no commits. Removing both was offered.
 - **Live checks:** the owner saw the photos live on 2026-12-24. Whether the scheduled update works on the live site is **(unverified)**. GUIDE.md section 9 says how to check.
 
@@ -296,11 +295,15 @@ Offered, not answered, and not in the code as of 2026-12-30:
 - A confirmation when the single-file **Move** makes a private file public.
 - An upload key for programs that only reaches `public/`. Today it reaches everything.
 
+Settled on 2026-12-30:
+
+- **The old `docs/` folder** (506 files) is online in the public section, as the owner confirmed. The local copy was deleted with the owner's OK, after checking that it matched git history exactly. To get it back: `git archive 53a8ec1^ docs | tar -x`. Git still ignores `docs/`.
+- **`README.md` stays readable on the live site.** The owner doesn't want it hidden.
+
 Known limits:
 
 - R2 keeps no backups and no old versions. Deleting and replacing are final.
 - There is no view-only access to the private section.
-- `README.md` can be read on the live site. Add it to `.assetsignore` to stop that.
 
 ## 15. History
 

@@ -3,7 +3,7 @@ node_modules/
 # clone of ProjectGeniusNXT_Content (not used by the site)
 /content/
 
-# shared files now live in R2; docs/ stays on disk only until it has been uploaded there
+# shared files live in R2, not here
 /docs/
 
 # local preview state and secrets
