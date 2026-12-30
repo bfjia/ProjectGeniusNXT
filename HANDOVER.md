@@ -1,6 +1,6 @@
 # Handover
 
-For a Claude session, or a developer, with no earlier context. Written 2026-12-30, when the last code change was `989c09d`. The rules to follow are in [CLAUDE.md](CLAUDE.md).
+For a new agent session, or a developer, with no earlier context. Written 2026-12-30, when the last code change was `989c09d`. The rules to follow are in [GEMINI.md](GEMINI.md) and [CLAUDE.md](CLAUDE.md).
 
 Where this file and the code differ, the code is right: fix this file. Statements marked **(unverified)** come from earlier conversations or can only be checked in Cloudflare. No secrets or personal details belong here.
 
@@ -107,7 +107,7 @@ All of it is in `wrangler.toml`. There are no secrets in the Worker.
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | From the Access application. Not secret. If either is empty, `/private` answers 503. |
 | `WIKIMEDIA_CONTACT` | Empty on purpose (section 12) |
 
-**`.assetsignore` is a blocklist: any new file in the repo is public unless it is listed there.** Add new notes, tests and source folders to it. `CLAUDE.md`, `HANDOVER.md` and `GUIDE.md` are listed. `README.md` isn't, so it can be read at `/README.md`, which is fine with the owner.
+**`.assetsignore` is a blocklist: any new file in the repo is public unless it is listed there.** Add new notes, tests and source folders to it. `GEMINI.md`, `CLAUDE.md`, `HANDOVER.md` and `GUIDE.md` are listed. `README.md` isn't, so it can be read at `/README.md`, which is fine with the owner.
 
 Folders in the bucket:
 

@@ -21,6 +21,7 @@ dev/
 /GUIDE.md
 /HANDOVER.md
 /CLAUDE.md
+/GEMINI.md
 .wrangler/
 node_modules/
 .dev.vars*

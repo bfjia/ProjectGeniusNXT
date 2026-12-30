@@ -7,10 +7,10 @@ Personal website, served by one Cloudflare Worker. **Before changing anything, r
 - Work only in this folder (`D:\OneDrive\ProjectGeniusNXT`). Don't step outside it without written permission, even if a script here links elsewhere.
 - Run commands in WSL (`/mnt/d/OneDrive/ProjectGeniusNXT`), unless the owner allows otherwise. The tools are installed there.
 - Keep everything local. Never work in the cloud container.
-  - Do all work through Remote Control on `BFJIA-DESKTOP`, in this `ProjectGeniusNXT` folder. This is a development copy of the site.
-  - Keep all files in that folder. It syncs to OneDrive, which is okay.
+  - Do all work through Remote Control on `BFJIA-DESKTOP`, in `D:\OneDrive\ProjectGeniusNXT` (WSL: `/mnt/d/OneDrive/ProjectGeniusNXT`). This is a development copy of the site.
+  - Keep all files in `D:\OneDrive\ProjectGeniusNXT`. It syncs to OneDrive, which is okay.
   - Never put anything in cloud folders.
-  - If the desktop can't be reached, say so and wait. Do not fall back to the cloud container.
+  - If `BFJIA-DESKTOP` can't be reached, say so and wait. Do not fall back to the cloud container.
 - Commit and push as you go. **But a push to `main` deploys the live site**, so anything that changes the site needs the owner's review on localhost first. Documentation can go straight out.
 - Document everything, especially setup that needs the owner to do something.
 - Add no packages without asking. The site has none.

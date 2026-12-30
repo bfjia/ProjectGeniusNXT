@@ -99,4 +99,4 @@ The routes for `bfjia.net` and `www.bfjia.net` are in `wrangler.toml`, so a depl
 ### What gets deployed
 
 - **Included:** everything not in `.assetsignore`: `index.html`, `profile.html`, `assets/`, `img/`, `images/`, `files/`, `projects/`, `presentations/`, `m/`, `caho/`, `company/`, and this README.
-- **Excluded (via `.assetsignore`):** `worker/`, `dev/`, `orig/`, `docs/`, `content/`, `wrangler.toml`, `robots.txt`, `*.psd`, `GUIDE.md`, `HANDOVER.md`, `CLAUDE.md`, etc.
+- **Excluded (via `.assetsignore`):** `worker/`, `dev/`, `orig/`, `docs/`, `content/`, `wrangler.toml`, `robots.txt`, `*.psd`, `GUIDE.md`, `HANDOVER.md`, `CLAUDE.md`, `GEMINI.md`, etc.
