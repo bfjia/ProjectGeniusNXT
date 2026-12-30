@@ -19,6 +19,8 @@ robots.txt
 /docs/
 dev/
 /GUIDE.md
+/HANDOVER.md
+/CLAUDE.md
 .wrangler/
 node_modules/
 .dev.vars*

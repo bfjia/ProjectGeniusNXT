@@ -2,13 +2,16 @@
 
 Repo for the published bfjia.net website.
 
+- **Continuing work on it?** Start with [HANDOVER.md](HANDOVER.md): full context, setup, decisions and open items.
+- **Using the file pages?** See [GUIDE.md](GUIDE.md).
+
 ---
 
 ## How deployment works (Cloudflare Workers)
 
 The site is deployed as a **single Cloudflare Worker** that does two things:
 
-1. **Serves the static site** — `index.html`, `assets/`, `img/`, `images/` at `/` and under.
+1. **Serves the static site** — the home and profile pages, and the other files in this repo that `.assetsignore` doesn’t list.
 2. **Answers a few addresses itself** — background photos at `/api/background`, and shared files at `/content/` and `/private/`.
 
 ### Architecture
@@ -39,11 +42,13 @@ The home and 404 pages show a random [featured picture](https://commons.wikimedi
 |------|------|
 | **`wrangler.toml`** | Worker name, entry script (`worker/index.js`), and `[assets]`: directory `"."`, binding `ASSETS`, `run_worker_first = true`. |
 | **`worker/index.js`** | Request handler: sends each request to the right part, listed above, and runs the photo schedule. |
-| **`.assetsignore`** | Excludes from upload: `worker/`, `wrangler.toml`, `orig/`, other HTML, PDFs, etc. Only what the home page needs is deployed. |
+| **`.assetsignore`** | What is kept off the site: `worker/`, `dev/`, `orig/`, `wrangler.toml`, the guides, etc. **Everything not listed is public**, so add new notes and source folders to it. |
 
 ### Deploy
 
-From the project root:
+**Pushing to `main` on GitHub deploys the live site.** Look at changes locally first. See [HANDOVER.md](HANDOVER.md#10-deploy-and-roll-back) for the checks before a push, and how to roll back.
+
+It can also be done by hand from the project root, with a Cloudflare login:
 
 ```bash
 npx wrangler deploy
@@ -54,16 +59,16 @@ npx wrangler deploy
 
 ### Serve locally
 
-From the project root:
+From the project root, in WSL:
 
 ```bash
-dev/start.sh
+bash dev/start.sh
 ```
 
 - Starts the Worker on **http://localhost:8788** with everything kept on this computer: other sites are blocked (except Wikimedia, for the background photos), R2 is simulated (in `dev/.wrangler`), and `/private` has a pretend sign-in. See `dev/worker.js`.
 - `npx wrangler dev` also works, on http://localhost:8787, but it lets requests to other sites, such as Google Fonts, through and keeps `/private` closed.
-- Tests: `node --test dev/content.test.mjs`. They need no server or packages.
-- Uses the same `.assetsignore`, so `profile.html`, `files/`, etc. are not served. To test the profile page and `files/project.tsv` locally, temporarily remove `profile.html` and `files/` from `.assetsignore`, or run a separate static server (e.g. `npx serve .`) and open `http://localhost:3000/profile.html` when working on that page.
+- Tests: `node --test dev/content.test.mjs dev/backgrounds.test.mjs`. They need no server or packages.
+- Uses the same `.assetsignore` as the live site. The profile page is at http://localhost:8788/profile.
 
 ### Shared files (`/content` and `/private`)
 
@@ -85,13 +90,13 @@ Files live in the R2 bucket `bfjia-content`, not in this repo. For a plain-langu
 
 ### Custom domain (e.g. bfjia.net)
 
+The routes for `bfjia.net` and `www.bfjia.net` are in `wrangler.toml`, so a deploy sets them. To add one by hand:
+
 1. In **Cloudflare Dashboard** → your zone (e.g. `bfjia.net`) → **Workers Routes**.
 2. **Add route**: Route `*bfjia.net/*` (or `bfjia.net/*`) → Worker **projectgeniusnxt**.
 3. The same Worker then serves the whole site on your domain.
 
 ### What gets deployed
 
-- **Included (static assets):** `index.html`, `assets/`, `img/`, `images/` (and anything not in `.assetsignore`).
-- **Excluded (via `.assetsignore`):** `worker/` source, `wrangler.toml`, `orig/`, other HTML pages, `presentations/`, `projects/`, `files/`, etc.
-
-Other pages (e.g. profile, presentations) are not part of this Worker deployment.
+- **Included:** everything not in `.assetsignore`: `index.html`, `profile.html`, `assets/`, `img/`, `images/`, `files/`, `projects/`, `presentations/`, `m/`, `caho/`, `company/`, and this README.
+- **Excluded (via `.assetsignore`):** `worker/`, `dev/`, `orig/`, `docs/`, `content/`, `wrangler.toml`, `robots.txt`, `*.psd`, `GUIDE.md`, `HANDOVER.md`, `CLAUDE.md`, etc.

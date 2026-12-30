@@ -205,6 +205,7 @@ Always start the path with `public/` or `private/`. The website doesn't show fil
 You don't need this to add or change files. It's only for changing how the site looks or works.
 
 - The code is in the folder `D:\OneDrive\ProjectGeniusNXT`, and on GitHub.
+- To have Claude or a developer continue the work, point them to that folder. `HANDOVER.md` in it has the technical details, past decisions and open items.
 - **Anything pushed to the `main` branch on GitHub goes live by itself**, usually within a few minutes. Look at changes on your own computer first.
 
 ### Look at it on your computer
